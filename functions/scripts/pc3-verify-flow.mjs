@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createSignIn } from "./lib/sign-in.mjs";
 
 const firebaserc = JSON.parse(
   await readFile(new URL('../../.firebaserc', import.meta.url), 'utf8'),
@@ -51,27 +52,7 @@ async function checkedFetch(url, options = {}) {
   }
 }
 
-async function signIn(email) {
-  const response = await checkedFetch(authSignInUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      returnSecureToken: true,
-    }),
-  });
-
-  const body = await response.json();
-
-  if (!response.ok || !body.idToken) {
-    throw new Error(`No se pudo iniciar sesión con ${email}: ${JSON.stringify(body)}`);
-  }
-
-  return body.idToken;
-}
+const signIn = createSignIn({ apiBaseUrl, password });
 
 async function apiGet(path, token) {
   const response = await checkedFetch(`${apiBaseUrl}${path}`, {

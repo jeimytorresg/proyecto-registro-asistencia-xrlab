@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createSignIn } from "./lib/sign-in.mjs";
 
 const firebaserc = JSON.parse(
   await readFile(new URL('../../.firebaserc', import.meta.url), 'utf8'),
@@ -55,33 +56,7 @@ function record(name, passed, details = '') {
   }
 }
 
-async function signIn(email) {
-  const response = await fetch(authSignInUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      returnSecureToken: true,
-    }),
-  });
-
-  const body = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      `No se pudo iniciar sesión con ${email}: ${JSON.stringify(body)}`,
-    );
-  }
-
-  if (!body.idToken) {
-    throw new Error(`Firebase Auth Emulator no devolvió idToken para ${email}`);
-  }
-
-  return body.idToken;
-}
+const signIn = createSignIn({ apiBaseUrl, password });
 
 async function apiGet(path, idToken = null) {
   const headers = {};

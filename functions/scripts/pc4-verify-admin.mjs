@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { Client } from 'pg';
+import { createSignIn } from "./lib/sign-in.mjs";
 
 function loadEnvFile(path) {
   return readFile(path, 'utf8')
@@ -30,16 +31,7 @@ function record(name, passed, details = '') {
   if (!passed) failures += 1;
 }
 
-async function signIn(email) {
-  const response = await fetch(`http://${authEmulatorHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=dev`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, returnSecureToken: true }),
-  });
-  const body = await response.json();
-  if (!response.ok || !body.idToken) throw new Error(`No se pudo iniciar sesión ${email}: ${JSON.stringify(body)}`);
-  return body.idToken;
-}
+const signIn = createSignIn({ apiBaseUrl, password });
 
 async function api(method, path, token, body) {
   const response = await fetch(`${apiBaseUrl}${path}`, {

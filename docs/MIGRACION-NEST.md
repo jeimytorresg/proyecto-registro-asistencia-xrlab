@@ -16,7 +16,9 @@ Estado: **Fases 0, 1 y 2 hechas y subidas** (rama `feat/migracion-nest`). Siguie
 - **Fase 3 sin empezar** (kiosk, attendance, admin). Es la parte más grande: unas 3.000 líneas a portar.
 - **Trabajo para juniors:** ver [`docs/juniors/README.md`](./juniors/README.md). Son tareas que solo agregan
   archivos nuevos (tests, README, Dockerfile, lógica pura del QR).
-- Los scripts `pcN-verify` todavía hacen login contra el emulador de Firebase; falta el helper de login propio.
+- **Helper de login hecho:** los `pcN-verify` usan `functions/scripts/lib/sign-in.mjs`. Con `XRLAB_AUTH_MODE=api` y
+  `XRLAB_API_BASE_URL=http://127.0.0.1:3000/api` hacen login contra la API Nest (antes: `npm run database:seed:users`
+  y `npm run database:seed:passwords`). `pc1` pasa 18/18 contra Nest. `pc2`-`pc4` fallarán hasta portar sus módulos.
 - Deuda de la Fase 2: tests e2e con JSON malformado y body de más de 300 kb, y revisión con `security-reviewer`
   del módulo de auth (pendiente).
 
