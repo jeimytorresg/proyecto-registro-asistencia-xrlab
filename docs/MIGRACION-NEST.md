@@ -9,9 +9,10 @@ Estado: **Fases 0, 1 y 2 hechas y subidas** (rama `feat/migracion-nest`). Siguie
   `JwtAuthGuard` con `@Auth(...roles)`, correo por la API HTTP de Resend, contraseñas con argon2id, zod 4.
   77 tests pasando. **Decisiones tomadas por defecto** (se pueden cambiar): proveedor de correo Resend y
   Fase 5 con la opción A (importar usuarios y que definan contraseña nueva).
-- **Sin verificar todavía:** la migración `0004` y los repositorios SQL no se han ejecutado contra un Postgres
-  real (Docker Desktop no estaba encendido). Es lo primero que hay que hacer: `npm run db:up`,
-  `npm run database:migrate:all`, y probar login/set-password de punta a punta.
+- **Verificado contra Postgres real (2026-11-24):** migraciones 0001-0004 (ahora `database:migrate:all` incluye la
+  0004) y flujo completo: forgot-password, set-password (token de un solo uso), login, session-check, admin-check,
+  refresh rotativo con revocación de la familia al reusar un token, y rate limit de login (429). Para repetirlo:
+  `npm run db:up`, `npm run database:install`, `npm run database:migrate:all`, `.env` con `JWT_ACCESS_SECRET`.
 - **Fase 3 sin empezar** (kiosk, attendance, admin). Es la parte más grande: unas 3.000 líneas a portar.
 - **Trabajo para juniors:** ver [`docs/juniors/README.md`](./juniors/README.md). Son tareas que solo agregan
   archivos nuevos (tests, README, Dockerfile, lógica pura del QR).
@@ -97,8 +98,8 @@ administración, auditoría y registros manuales. Todo debe poder correr en plan
 - [x] `docker-compose.yml` con Postgres 16 para desarrollo local (puerto 5433).
 - [x] `.env.example` completo para `apps/api`.
 - [x] Scripts raíz `db:up`, `db:down` y `database:migrate:all`.
-- [ ] **Pendiente de verificar:** `npm run db:up` y `npm run database:migrate:all` contra el Postgres local.
-      No se pudieron probar porque Docker Desktop no estaba corriendo al momento de escribirlos.
+- [x] Verificado el 2026-11-24: `npm run db:up` y `npm run database:migrate:all` contra el Postgres local
+      (hay que correr antes `npm run database:install`).
 - [ ] Los scripts `pcN-verify` ya aceptan `XRLAB_API_BASE_URL`, pero su login usa el emulador de Firebase Auth.
       Se reemplaza por un helper de login propio en la Fase 2.
 
