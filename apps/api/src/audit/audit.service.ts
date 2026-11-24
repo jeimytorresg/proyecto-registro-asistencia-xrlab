@@ -13,6 +13,8 @@ export interface AuditEntry {
   requestId: string;
   /** Origen del cambio; por defecto `API`. El flujo de asistencia por QR usa `STUDENT_QR`. */
   source?: string;
+  /** Motivo declarado por quien hizo el cambio (p. ej. correcciones manuales). */
+  reason?: string | null;
 }
 
 const toJson = (value: unknown): string | null => (value === undefined || value === null ? null : JSON.stringify(value));
@@ -23,9 +25,9 @@ export class AuditService {
   async record(client: PoolClient, entry: AuditEntry): Promise<void> {
     await client.query(
       `insert into audit_logs (
-         actor_user_id, actor_role, action, entity_type, entity_id, old_data, new_data, source, request_id
+         actor_user_id, actor_role, action, entity_type, entity_id, old_data, new_data, source, reason, request_id
        )
-       values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9)`,
+       values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10)`,
       [
         entry.actorUserProfileId,
         entry.actorRole,
@@ -35,6 +37,7 @@ export class AuditService {
         toJson(entry.oldData),
         toJson(entry.newData),
         entry.source ?? 'API',
+        entry.reason ?? null,
         entry.requestId,
       ],
     );
