@@ -21,6 +21,11 @@ const envSchema = z
     APP_BASE_URL: z.string().url().default('http://localhost:4300'),
     RESEND_API_KEY: z.string().optional(),
     MAIL_FROM: z.string().default('XRLAB <onboarding@resend.dev>'),
+    QR_SIGNING_KEY: z.string().min(32, 'QR_SIGNING_KEY debe tener al menos 32 caracteres'),
+    QR_TOKEN_TTL_SECONDS: z.coerce.number().int().min(1).default(15),
+    QR_BATCH_SECONDS: z.coerce.number().int().min(1).default(60),
+    QR_ROTATE_SECONDS: z.coerce.number().int().min(1).default(10),
+    APP_TIMEZONE: z.string().min(1).default('America/Guayaquil'),
   })
   .transform((raw, ctx) => {
     const configuredOrigins = (raw.CORS_ORIGINS ?? '')

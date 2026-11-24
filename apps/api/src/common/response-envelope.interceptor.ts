@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import type { Response } from 'express';
 import { map, type Observable } from 'rxjs';
 import { type ApiSuccess, DEFAULT_SUCCESS_MESSAGE, UNKNOWN_REQUEST_ID } from './api-response';
+import { MessagedResponse } from './messaged-response';
 import { RESPONSE_MESSAGE_KEY } from './response-message.decorator';
 
 /** Envuelve todo resultado exitoso en `{ ok, data, message, requestId }`. */
@@ -31,6 +32,10 @@ export class ResponseEnvelopeInterceptor<T = unknown> implements NestInterceptor
         // Nest responde 201 en los POST; el backend Express original siempre respondía 200 en éxito.
         if (response.statusCode === HttpStatus.CREATED) {
           response.status(HttpStatus.OK);
+        }
+
+        if (data instanceof MessagedResponse) {
+          return { ok: true as const, data: (data.data ?? null) as T | null, message: data.message, requestId };
         }
 
         return { ok: true as const, data: data ?? null, message, requestId };

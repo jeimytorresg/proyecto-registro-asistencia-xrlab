@@ -3,6 +3,7 @@ import { validateEnv } from './env.schema';
 const BASE_ENV = {
   DATABASE_URL: 'postgresql://user:pass@127.0.0.1:5433/xrlab',
   JWT_ACCESS_SECRET: 'x'.repeat(32),
+  QR_SIGNING_KEY: 'q'.repeat(32),
 };
 
 describe('validateEnv', () => {

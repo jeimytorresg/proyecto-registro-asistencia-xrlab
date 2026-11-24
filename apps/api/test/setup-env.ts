@@ -7,3 +7,4 @@ process.env['CORS_ORIGINS'] = 'http://allowed.test';
 process.env['THROTTLE_TTL_MS'] = '60000';
 process.env['THROTTLE_LIMIT'] = '20';
 process.env['JWT_ACCESS_SECRET'] = 'test-secret-test-secret-test-secret-0123456789';
+process.env['QR_SIGNING_KEY'] = 'test-qr-key-test-qr-key-test-qr-key-0123456789';
