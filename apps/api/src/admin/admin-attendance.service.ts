@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
+import { containsPattern } from '../common/sql-like';
 import { DatabaseService } from '../database/database.service';
 import { AdminAccessService } from './admin-access.service';
 import type {
@@ -170,7 +171,7 @@ export class AdminAttendanceService {
     }
 
     if (filters.studentEmail) {
-      const pattern = add(`%${filters.studentEmail}%`);
+      const pattern = add(containsPattern(filters.studentEmail));
       where.push(`(
         student.email::text ilike ${pattern}
         or concat(student.first_name, ' ', student.last_name) ilike ${pattern}

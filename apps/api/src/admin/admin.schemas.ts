@@ -76,8 +76,8 @@ export const manualRecordSchema = z.object({
   teacherId: z.string().uuid().nullable().optional(),
   academicPeriodId: z.string().uuid().nullable().optional(),
   kioskId: z.string().uuid().nullable().optional(),
-  entryAt: text(40),
-  exitAt: text(40),
+  entryAt: z.iso.datetime({ offset: true, local: true }),
+  exitAt: z.iso.datetime({ offset: true, local: true }),
   activities: z.array(text(MAX_ACTIVITY_LENGTH)).min(1).max(MAX_ACTIVITIES),
   reason: z.string().trim().min(5).max(MAX_ACTIVITY_LENGTH),
 });

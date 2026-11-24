@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
+import { containsPattern } from '../common/sql-like';
 import { DatabaseService } from '../database/database.service';
 import { AdminAccessService } from './admin-access.service';
 import type { AdminActor, AuditLogFilters, AuditLogRow, PageResult } from './admin.types';
@@ -53,19 +54,19 @@ export class AuditLogsService {
     }
 
     if (filters.actor) {
-      where.push(`coalesce(actor.email::text, '') ilike ${add(`%${filters.actor}%`)}`);
+      where.push(`coalesce(actor.email::text, '') ilike ${add(containsPattern(filters.actor))}`);
     }
 
     if (filters.action) {
-      where.push(`audit.action ilike ${add(`%${filters.action}%`)}`);
+      where.push(`audit.action ilike ${add(containsPattern(filters.action))}`);
     }
 
     if (filters.entityType) {
-      where.push(`audit.entity_type ilike ${add(`%${filters.entityType}%`)}`);
+      where.push(`audit.entity_type ilike ${add(containsPattern(filters.entityType))}`);
     }
 
     if (filters.source) {
-      where.push(`audit.source ilike ${add(`%${filters.source}%`)}`);
+      where.push(`audit.source ilike ${add(containsPattern(filters.source))}`);
     }
 
     if (filters.dateFrom) {

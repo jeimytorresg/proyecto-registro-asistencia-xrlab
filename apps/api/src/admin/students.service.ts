@@ -53,13 +53,12 @@ export class StudentsService {
     const forcedTeacherId = actorTeacherId ?? input.teacherId ?? null;
 
     return this.db.withTransaction(async (client) => {
-      if (input.id) {
-        await this.access.assertTeacherCanAccessStudent(client, actorTeacherId, input.id);
-      }
+      await this.assertEmailNotOtherRole(client, input.email);
 
+      const targetId = await this.resolveTargetId(client, actorTeacherId, input);
       const profileId = await this.upsertProfile(client, input);
-      const student = input.id
-        ? await this.updateStudent(client, input.id, profileId, input)
+      const student = targetId
+        ? await this.updateStudent(client, targetId, profileId, input)
         : await this.insertStudent(client, profileId, input);
       const account = await this.accounts.ensureAccount(client, { profileId, role: 'STUDENT' });
 
@@ -70,7 +69,7 @@ export class StudentsService {
       await this.audit.record(client, {
         actorUserProfileId: actor.userProfileId,
         actorRole: actor.role,
-        action: input.id ? 'STUDENT_UPDATED' : 'STUDENT_CREATED',
+        action: targetId ? 'STUDENT_UPDATED' : 'STUDENT_CREATED',
         entityType: 'students',
         entityId: student.id,
         newData: student,
@@ -154,6 +153,57 @@ export class StudentsService {
     await this.auth.sendInvitation(prepared.profileId);
 
     return prepared.account;
+  }
+
+  /** Rechaza antes de escribir si el correo ya pertenece a un perfil con otro rol (p. ej. un ADMIN). */
+  private async assertEmailNotOtherRole(client: PoolClient, email: string): Promise<void> {
+    const result = await client.query<{ role: string }>('select role from users_profiles where email = $1', [email]);
+
+    if (result.rows[0] && result.rows[0].role !== 'STUDENT') {
+      throw new ApiError(409, 'EMAIL_IN_USE', 'El correo ya está registrado en XRLAB con otro rol.');
+    }
+  }
+
+  /**
+   * Decide qué estudiante se edita. Un ADMIN opera libremente. Un docente solo puede tocar estudiantes que tiene
+   * asignados: si el código o el correo ya existen, debe ser uno suyo, y el correo no puede pertenecer a otro estudiante.
+   */
+  private async resolveTargetId(
+    client: PoolClient,
+    actorTeacherId: string | null,
+    input: SaveStudentDto,
+  ): Promise<string | undefined> {
+    if (!actorTeacherId) {
+      return input.id;
+    }
+
+    let targetId = input.id;
+
+    if (!targetId) {
+      const existing = await client.query<{ id: string }>(
+        'select id from students where university_code = $1 or email = $2 limit 1',
+        [input.universityCode, input.email],
+      );
+      targetId = existing.rows[0]?.id;
+    }
+
+    if (targetId) {
+      await this.access.assertTeacherCanAccessStudent(client, actorTeacherId, targetId);
+    }
+
+    const clash = await client.query(
+      `select 1 from users_profiles profile
+       join students student on student.user_profile_id = profile.id
+       where profile.email = $1 and ($2::uuid is null or student.id <> $2::uuid)
+       limit 1`,
+      [input.email, targetId ?? null],
+    );
+
+    if (clash.rowCount) {
+      throw new ApiError(409, 'EMAIL_IN_USE', 'El correo ya pertenece a otro estudiante.');
+    }
+
+    return targetId;
   }
 
   private async upsertProfile(client: PoolClient, input: SaveStudentDto): Promise<string> {

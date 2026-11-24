@@ -103,13 +103,14 @@ export class CatalogsService {
     };
   }
 
-  async saveItem(table: NamedCatalogTable, name: string): Promise<CatalogItem> {
+  /** Solo un ADMIN puede reactivar un elemento que ya existía desactivado. */
+  async saveItem(table: NamedCatalogTable, name: string, canReactivate: boolean): Promise<CatalogItem> {
     // `table` es un literal del tipo NamedCatalogTable (nunca viene del usuario), por eso se puede interpolar.
     const result = await this.db.query<CatalogItem>(
       `insert into ${table} (name, active) values ($1, true)
-       on conflict (name) do update set active = true, updated_at = now()
+       on conflict (name) do update set active = ${table}.active or $2, updated_at = now()
        returning id, name, active`,
-      [name],
+      [name, canReactivate],
     );
 
     return result.rows[0]!;

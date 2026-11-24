@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Auth, CurrentUser } from '../auth/auth.decorators';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
 import { RawResponse } from '../common/raw-response.decorator';
@@ -34,6 +35,9 @@ import { PeriodsService } from './periods.service';
 import { StudentsService } from './students.service';
 import { TeachersService } from './teachers.service';
 
+const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const EXPORT_THROTTLE_LIMIT = 5;
+const EXPORT_THROTTLE_TTL_MS = 60_000;
 const DEFAULT_LIST_LIMIT = 100;
 const DEFAULT_EXPORT_LIMIT = 1000;
 
@@ -76,8 +80,7 @@ export class AdminController {
   @Get('attendance/export')
   @Auth('ADMIN', 'TEACHER')
   @RawResponse()
-  @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-  @Header('Content-Disposition', 'attachment; filename="xrlab-asistencias.xlsx"')
+  @Throttle({ default: { limit: EXPORT_THROTTLE_LIMIT, ttl: EXPORT_THROTTLE_TTL_MS } })
   async exportAttendance(
     @Query(new ZodBodyPipe(attendanceQuerySchema)) query: AttendanceQueryDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -88,7 +91,8 @@ export class AdminController {
       offset: query.offset ?? 0,
     });
 
-    return new StreamableFile(buffer);
+    // Las cabeceras viajan con el archivo: así un error 400/403 sigue saliendo como JSON y no como descarga.
+    return new StreamableFile(buffer, { type: XLSX_MIME_TYPE, disposition: 'attachment; filename="xrlab-asistencias.xlsx"' });
   }
 
   @Get('dashboard')
@@ -118,16 +122,16 @@ export class AdminController {
   @HttpCode(200)
   @Auth('ADMIN', 'TEACHER')
   @ResponseMessage('Carrera guardada.')
-  saveCareer(@Body(new ZodBodyPipe(catalogItemSchema)) body: CatalogItemDto) {
-    return this.catalogs.saveItem('careers', body.name);
+  saveCareer(@Body(new ZodBodyPipe(catalogItemSchema)) body: CatalogItemDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.catalogs.saveItem('careers', body.name, user.role === 'ADMIN');
   }
 
   @Post('practice-types')
   @HttpCode(200)
   @Auth('ADMIN', 'TEACHER')
   @ResponseMessage('Tipo de práctica guardado.')
-  savePracticeType(@Body(new ZodBodyPipe(catalogItemSchema)) body: CatalogItemDto) {
-    return this.catalogs.saveItem('practice_types', body.name);
+  savePracticeType(@Body(new ZodBodyPipe(catalogItemSchema)) body: CatalogItemDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.catalogs.saveItem('practice_types', body.name, user.role === 'ADMIN');
   }
 
   @Post('students')

@@ -22,6 +22,8 @@ export interface ManualRecordResult {
   durationMinutes: number;
 }
 
+const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
+const MAX_FUTURE_MS = 5 * 60 * 1000;
 const DURATION_SQL = 'greatest(floor(extract(epoch from ($7::timestamptz - $6::timestamptz)) / 60)::int, 0)';
 
 /** Alta y corrección manual de asistencias por ADMIN o docente (con motivo obligatorio y auditoría). */
@@ -45,6 +47,14 @@ export class ManualRecordsService {
       throw new ApiError(422, 'VALIDATION_ERROR', 'La salida no puede ser anterior a la entrada.');
     }
 
+    if (exitAt.getTime() > Date.now() + MAX_FUTURE_MS) {
+      throw new ApiError(422, 'VALIDATION_ERROR', 'La salida no puede estar en el futuro.');
+    }
+
+    if (exitAt.getTime() - entryAt.getTime() > MAX_DURATION_MS) {
+      throw new ApiError(422, 'VALIDATION_ERROR', 'Un registro no puede durar más de 24 horas.');
+    }
+
     const source = user.role === 'ADMIN' ? 'ADMIN_MANUAL' : 'TEACHER_MANUAL';
     const actorTeacherId = await this.access.teacherIdFor(user);
 
@@ -65,7 +75,7 @@ export class ManualRecordsService {
 
       if (input.attendanceSessionId) {
         attendanceId = input.attendanceSessionId;
-        oldData = await this.correctExisting(client, attendanceId, values, source, input.reason, actor);
+        oldData = await this.correctExisting(client, attendanceId, values, source, input.reason, actor, actorTeacherId);
       } else {
         attendanceId = await this.insertNew(client, values, source, input.reason, actor);
       }
@@ -106,14 +116,18 @@ export class ManualRecordsService {
       throw new ApiError(404, 'STUDENT_NOT_FOUND', 'El estudiante no existe o está inactivo.');
     }
 
-    const period = input.academicPeriodId
-      ? await client.query<{ id: string }>('select id from academic_periods where id = $1 limit 1', [input.academicPeriodId])
+    // Un docente solo opera sobre el periodo activo; un ADMIN puede corregir periodos anteriores.
+    const requestedPeriodId = actorTeacherId ? null : (input.academicPeriodId ?? null);
+    const period = requestedPeriodId
+      ? await client.query<{ id: string }>('select id from academic_periods where id = $1 limit 1', [requestedPeriodId])
       : await client.query<{ id: string }>('select id from academic_periods where is_active = true limit 1');
     const periodId = period.rows[0]?.id;
 
     if (!periodId) {
       throw new ApiError(400, 'ACTIVE_PERIOD_REQUIRED', 'No existe un periodo académico válido.');
     }
+
+    await this.assertReferencesExist(client, input);
 
     let teacherId = actorTeacherId ?? input.teacherId ?? null;
 
@@ -130,6 +144,25 @@ export class ManualRecordsService {
     return { studentId: input.studentId, teacherId, periodId, kioskId: input.kioskId ?? null };
   }
 
+  /** Convierte referencias inexistentes en un 404 claro en vez de un error de llave foránea (500). */
+  private async assertReferencesExist(client: PoolClient, input: ManualRecordDto): Promise<void> {
+    if (input.kioskId) {
+      const kiosk = await client.query('select 1 from kiosks where id = $1', [input.kioskId]);
+
+      if (!kiosk.rowCount) {
+        throw new ApiError(404, 'KIOSK_NOT_FOUND', 'El kiosko no existe.');
+      }
+    }
+
+    if (input.teacherId) {
+      const teacher = await client.query('select 1 from teachers where id = $1', [input.teacherId]);
+
+      if (!teacher.rowCount) {
+        throw new ApiError(404, 'TEACHER_NOT_FOUND', 'El docente no existe.');
+      }
+    }
+  }
+
   /** Corrige un registro existente y devuelve su estado anterior para la auditoría. */
   private async correctExisting(
     client: PoolClient,
@@ -138,11 +171,21 @@ export class ManualRecordsService {
     source: string,
     reason: string,
     actor: AdminActor,
+    actorTeacherId: string | null,
   ): Promise<unknown> {
-    const old = await client.query('select * from attendance_sessions where id = $1 for update', [id]);
+    const old = await client.query<{ student_id: string }>('select * from attendance_sessions where id = $1 for update', [id]);
 
     if (!old.rows[0]) {
       throw new ApiError(404, 'ATTENDANCE_NOT_FOUND', 'El registro a corregir no existe.');
+    }
+
+    if (actorTeacherId) {
+      // Un docente solo corrige registros de sus propios estudiantes y no puede moverlos a otro estudiante.
+      await this.access.assertTeacherCanAccessStudent(client, actorTeacherId, old.rows[0].student_id);
+
+      if (old.rows[0].student_id !== values[0]) {
+        throw new ApiError(403, 'ROLE_FORBIDDEN', 'El docente no puede cambiar el estudiante de un registro.');
+      }
     }
 
     await client.query(
