@@ -1,6 +1,28 @@
 # Migración de Firebase Functions a un backend NestJS
 
-Estado: **Fases 0, 1 y 2 hechas y subidas** (rama `feat/migracion-nest`). Siguiente: Fase 3. Ver "Para retomar".
+Estado: **Fases 0, 1, 2 y 3 hechas** (rama `feat/migracion-nest`; la 3 está commiteada, aún sin push). Siguiente: Fase 4
+(frontend) y Fase 5 (usuarios). Los scripts `pc1` a `pc4` pasan contra la API Nest. Ver "Actualización 2026-11-24 (Fase 3)".
+
+## Actualización 2026-11-24 (Fase 3)
+
+- **Fase 3 hecha:** módulos `qr`, `kiosk`, `attendance`, `audit` y `admin` en `apps/api/src`. `admin` se dividió en
+  servicios por dominio (catálogos, estudiantes, docentes, periodos, kioskos, registros manuales, auditoría,
+  exportación). Los 28 endpoints de Express existen en Nest con el mismo contrato (`/api/{auth,kiosk,attendance,admin}`).
+- **Verificación:** `pc1`, `pc2`, `pc3` y `pc4` pasan contra la API Nest con Postgres local
+  (`XRLAB_AUTH_MODE=api XRLAB_API_BASE_URL=http://127.0.0.1:3000/api`). Espaciarlos al menos 60 s: el rate limit de
+  login (5/min) corta si se corren seguidos. 92 tests unitarios pasando.
+- **Cambios intencionales respecto a Express:**
+  - La invitación ahora la **envía el backend** (`POST /admin/{students,teachers}/:id/invitation`); el frontend debe
+    dejar de enviarla (Fase 4).
+  - `GET /admin/attendance/export` admite hasta 5.000 filas (el original recortaba a 100 por un tope del listado).
+  - Se agregó validación con límites (`.max()`) a todos los bodies y fechas `AAAA-MM-DD`; `:id` se valida como UUID.
+  - La zona horaria sale de `APP_TIMEZONE` (por defecto `America/Guayaquil`), antes estaba fija en el SQL.
+  - Nuevo `@RawResponse()` para respuestas que no se envuelven (descarga de Excel) y `MessagedResponse` para mensajes
+    de éxito dinámicos.
+- **Variables nuevas:** `QR_SIGNING_KEY` (obligatoria, mínimo 32 caracteres), `QR_TOKEN_TTL_SECONDS`, `QR_ROTATE_SECONDS`,
+  `QR_BATCH_SECONDS`, `APP_TIMEZONE`.
+- **Pendiente de la Fase 3:** tests unitarios de `kiosk`, `attendance` y `admin` (hoy solo `qr` tiene spec; la
+  verificación de estos módulos es por los scripts `pcN`), y subir de nivel la cobertura al 80 %.
 
 ## Actualización 2026-11-24
 
@@ -13,7 +35,7 @@ Estado: **Fases 0, 1 y 2 hechas y subidas** (rama `feat/migracion-nest`). Siguie
   0004) y flujo completo: forgot-password, set-password (token de un solo uso), login, session-check, admin-check,
   refresh rotativo con revocación de la familia al reusar un token, y rate limit de login (429). Para repetirlo:
   `npm run db:up`, `npm run database:install`, `npm run database:migrate:all`, `.env` con `JWT_ACCESS_SECRET`.
-- **Fase 3 sin empezar** (kiosk, attendance, admin). Es la parte más grande: unas 3.000 líneas a portar.
+- **Fase 3:** hecha el mismo día (ver "Actualización 2026-11-24 (Fase 3)" arriba).
 - **Trabajo para juniors:** ver [`docs/juniors/README.md`](./juniors/README.md). Son tareas que solo agregan
   archivos nuevos (tests, README, Dockerfile, lógica pura del QR).
 - **Helper de login hecho:** los `pcN-verify` usan `functions/scripts/lib/sign-in.mjs`. Con `XRLAB_AUTH_MODE=api` y
