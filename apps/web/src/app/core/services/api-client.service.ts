@@ -5,7 +5,7 @@ import { apiErrorMessage, apiErrorMessageFromBlob } from '../http/api-errors';
 import { apiUrl } from '../http/api-url';
 import type { ApiResponse } from '../models/auth.models';
 
-const DEFAULT_ERROR = 'No se pudo completar la solicitud al backend.';
+const DEFAULT_ERROR = 'No se pudo completar la solicitud. Inténtalo de nuevo.';
 
 /** Llamadas a la API de XRLAB. El `authInterceptor` agrega el access token y renueva la sesión si hace falta. */
 @Injectable({

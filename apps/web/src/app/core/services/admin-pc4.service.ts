@@ -9,15 +9,9 @@ import type {
   CatalogPeriod,
   CatalogStudent,
   CatalogTeacher,
-  InvitationResult,
+  AccessResult,
 } from '../models/admin-pc4.models';
 import { ApiClientService } from './api-client.service';
-
-/** Resultado de invitar tras guardar: el registro ya quedó guardado aunque el correo falle. */
-export type InvitationOutcome =
-  | { status: 'not-needed' }
-  | { status: 'sent'; email: string }
-  | { status: 'failed'; message: string };
 
 @Injectable({ providedIn: 'root' })
 export class AdminPc4Service {
@@ -53,17 +47,13 @@ export class AdminPc4Service {
     );
   }
 
-  async saveStudent(body: Record<string, unknown>): Promise<CatalogStudent & InvitationResult> {
-    return this.unwrap(
-      await this.api.post<CatalogStudent & InvitationResult, Record<string, unknown>>(
-        '/admin/students',
-        body,
-      ),
-    );
+  async saveStudent(body: Record<string, unknown>): Promise<CatalogStudent & AccessResult> {
+    return this.unwrap(await this.api.post<CatalogStudent & AccessResult, Record<string, unknown>>('/admin/students', body));
   }
 
-  async inviteStudent(id: string): Promise<string> {
-    return this.sendInvitation(`/admin/students/${id}/invitation`);
+  /** Deja la cuenta sin contraseña: la persona crea una nueva en su próximo ingreso. */
+  async resetStudentAccess(id: string): Promise<AccessResult> {
+    return this.resetAccess(`/admin/students/${id}/reset-access`);
   }
 
   async deactivateStudent(id: string): Promise<{ id: string; active: boolean }> {
@@ -75,40 +65,13 @@ export class AdminPc4Service {
     );
   }
 
-  async saveTeacher(
-    body: Record<string, unknown>,
-  ): Promise<CatalogTeacher & { invitationPending: boolean }> {
-    return this.unwrap(
-      await this.api.post<CatalogTeacher & { invitationPending: boolean }, Record<string, unknown>>(
-        '/admin/teachers',
-        body,
-      ),
-    );
+  async saveTeacher(body: Record<string, unknown>): Promise<CatalogTeacher & { firstAccessPending: boolean }> {
+    return this.unwrap(await this.api.post<CatalogTeacher & { firstAccessPending: boolean }, Record<string, unknown>>('/admin/teachers', body));
   }
 
-  async inviteTeacher(id: string): Promise<string> {
-    return this.sendInvitation(`/admin/teachers/${id}/invitation`);
-  }
-
-  /** Pide al backend el correo de invitación si la cuenta recién guardada aún no tiene contraseña. */
-  async inviteIfPending(
-    kind: 'students' | 'teachers',
-    saved: { id: string; invitationPending: boolean },
-  ): Promise<InvitationOutcome> {
-    if (!saved.invitationPending) {
-      return { status: 'not-needed' };
-    }
-    try {
-      return {
-        status: 'sent',
-        email: await this.sendInvitation(`/admin/${kind}/${saved.id}/invitation`),
-      };
-    } catch (error) {
-      return {
-        status: 'failed',
-        message: error instanceof Error ? error.message : 'Error desconocido.',
-      };
-    }
+  /** Deja la cuenta sin contraseña: la persona crea una nueva en su próximo ingreso. */
+  async resetTeacherAccess(id: string): Promise<AccessResult> {
+    return this.resetAccess(`/admin/teachers/${id}/reset-access`);
   }
 
   async deactivateTeacher(id: string): Promise<{ id: string; active: boolean }> {
@@ -189,12 +152,8 @@ export class AdminPc4Service {
     URL.revokeObjectURL(url);
   }
 
-  /** El backend genera el enlace de un solo uso y envía el correo. */
-  private async sendInvitation(path: string): Promise<string> {
-    const result = this.unwrap(
-      await this.api.post<InvitationResult, Record<string, never>>(path, {}),
-    );
-    return result.email;
+  private async resetAccess(path: string): Promise<AccessResult> {
+    return this.unwrap(await this.api.post<AccessResult, Record<string, never>>(path, {}));
   }
 
   private unwrap<T>(response: ApiResponse<T>): T {

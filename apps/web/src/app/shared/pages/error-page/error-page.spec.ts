@@ -1,20 +1,27 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import type { UserRole } from '../../../core/models/auth.models';
+import { AuthService } from '../../../core/services/auth.service';
 import { ErrorPage } from './error-page';
 
 @Component({ template: 'panel' })
 class DashboardStub {}
 
 describe('ErrorPage', () => {
+  const role = signal<UserRole | null>(null);
+
   beforeEach(() => {
+    role.set(null);
+
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
           { path: 'error', component: ErrorPage },
           { path: 'admin/dashboard', component: DashboardStub },
         ]),
+        { provide: AuthService, useValue: { role } },
       ],
     });
   });
@@ -47,7 +54,14 @@ describe('ErrorPage', () => {
   it('con un rol sin permisos lo indica y no ofrece reintentar', async () => {
     const { root } = await open('/error?code=ROLE_FORBIDDEN&returnUrl=%2Fadmin%2Fdashboard');
 
-    expect(root.querySelector('h1')?.textContent).toContain('Acceso no autorizado');
+    expect(root.querySelector('h1')?.textContent).toContain('No tienes acceso a esta sección');
     expect(root.querySelector('button.btn')).toBeNull();
+  });
+
+  it('Volver al inicio lleva a la pantalla de cada rol', async () => {
+    role.set('STUDENT');
+    const { root } = await open('/error');
+
+    expect(root.querySelector('a.btn')?.getAttribute('href')).toBe('/student');
   });
 });

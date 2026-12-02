@@ -142,7 +142,7 @@ describe('AuthService', () => {
       const pending = auth.login('admin@xrlab.test', 'secreto');
       http.expectOne(`${API}/auth/login`).error(new ProgressEvent('error'), { status: 0 });
 
-      await expect(pending).rejects.toThrow('No hay conexión con el servidor de XRLAB.');
+      await expect(pending).rejects.toThrow('No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.');
     });
   });
 
@@ -223,7 +223,7 @@ describe('AuthService', () => {
       const pending = auth.getAccessToken({ rejected: 'access-1' });
       (await expectRefresh()).error(new ProgressEvent('error'), { status: 0 });
 
-      await expect(pending).rejects.toThrow('No hay conexión con el servidor de XRLAB.');
+      await expect(pending).rejects.toThrow('No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.');
       await expect(pending).rejects.not.toBeInstanceOf(SessionExpiredError);
       expect(auth.state().status).toBe('authenticated');
       expect(storage.getItem(REFRESH_TOKEN_KEY)).toBe(issued(1).refreshToken);
@@ -397,18 +397,42 @@ describe('AuthService', () => {
     });
   });
 
-  describe('contraseñas', () => {
-    it('forgotPassword devuelve el mensaje genérico del backend', async () => {
+  describe('primer ingreso', () => {
+    it('getAccessStatus consulta sin token si el correo debe crear su contraseña', async () => {
       const auth = setup();
 
-      const pending = auth.forgotPassword(' persona@xrlab.test ');
-      const req = http.expectOne(`${API}/auth/forgot-password`);
-      expect(req.request.body).toEqual({ email: 'persona@xrlab.test' });
-      req.flush(ok(null, 'Si el correo está registrado, recibirá un enlace.'));
+      const pending = auth.getAccessStatus('  nueva@xrlab.test ');
+      await flushMicrotasks();
+      const req = http.expectOne(`${API}/auth/access-status`);
+      expect(req.request.body).toEqual({ email: 'nueva@xrlab.test' });
+      expect(req.request.headers.has('Authorization')).toBe(false);
+      req.flush(ok({ status: 'FIRST_ACCESS' }));
 
-      await expect(pending).resolves.toBe('Si el correo está registrado, recibirá un enlace.');
+      await expect(pending).resolves.toBe('FIRST_ACCESS');
     });
 
+    it('completeFirstAccess envía la contraseña con su confirmación y propaga el error', async () => {
+      const auth = setup();
+
+      const pending = auth.completeFirstAccess('nueva@xrlab.test', 'Clave.Nueva1', 'Clave.Nueva1');
+      await flushMicrotasks();
+      const req = http.expectOne(`${API}/auth/first-access`);
+      expect(req.request.body).toEqual({
+        email: 'nueva@xrlab.test',
+        password: 'Clave.Nueva1',
+        passwordConfirmation: 'Clave.Nueva1',
+      });
+      expect(req.request.headers.has('Authorization')).toBe(false);
+      req.flush(apiError('FIRST_ACCESS_UNAVAILABLE', 'Esta cuenta no está habilitada.'), {
+        status: 409,
+        statusText: 'Conflict',
+      });
+
+      await expect(pending).rejects.toThrow('Esta cuenta no está habilitada.');
+    });
+  });
+
+  describe('contraseñas', () => {
     it('setPassword envía el token del enlace y propaga el error del backend', async () => {
       const auth = setup();
 

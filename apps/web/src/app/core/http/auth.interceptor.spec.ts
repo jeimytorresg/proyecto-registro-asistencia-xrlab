@@ -58,7 +58,6 @@ describe('authInterceptor', () => {
     '/auth/refresh',
     '/auth/logout',
     '/auth/set-password',
-    '/auth/forgot-password',
   ])('no pide token para el endpoint público %s', async (path) => {
     const pending = firstValueFrom(http.post(`${API}${path}`, {}));
     const req = controller.expectOne(`${API}${path}`);

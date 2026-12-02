@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 
-export const OFFLINE_MESSAGE = 'No hay conexión con el servidor de XRLAB.';
+export const OFFLINE_MESSAGE = 'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
+export const SERVER_ERROR_MESSAGE = 'Tuvimos un problema de nuestro lado. Inténtalo de nuevo en unos minutos.';
 
 interface ErrorEnvelope {
   error?: { message?: unknown };
@@ -12,6 +13,11 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof HttpErrorResponse) {
     if (error.status === 0) {
       return OFFLINE_MESSAGE;
+    }
+
+    // El detalle de un 5xx no le sirve a quien usa la app; el servidor ya lo registra.
+    if (error.status >= 500) {
+      return SERVER_ERROR_MESSAGE;
     }
 
     return envelopeMessage(error.error) ?? fallback;
@@ -26,7 +32,7 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
 
 /** Igual que `apiErrorMessage`, para respuestas pedidas como `Blob` (el cuerpo del error también llega como Blob). */
 export async function apiErrorMessageFromBlob(error: unknown, fallback: string): Promise<string> {
-  if (error instanceof HttpErrorResponse && error.error instanceof Blob) {
+  if (error instanceof HttpErrorResponse && error.error instanceof Blob && error.status < 500) {
     try {
       return envelopeMessage(JSON.parse(await error.error.text())) ?? fallback;
     } catch {

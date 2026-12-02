@@ -2,11 +2,12 @@ import { environment } from '../../../environments/environment';
 
 /** Endpoints de auth que se llaman sin access token (o con el refresh token en el body). */
 const PUBLIC_AUTH_PATHS: ReadonlySet<string> = new Set([
+  '/auth/access-status',
+  '/auth/first-access',
   '/auth/login',
   '/auth/refresh',
   '/auth/logout',
   '/auth/set-password',
-  '/auth/forgot-password',
 ]);
 
 export function apiUrl(path: string): string {

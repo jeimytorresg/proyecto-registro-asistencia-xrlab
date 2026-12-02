@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { apiErrorMessage, isSessionRejected } from '../http/api-errors';
 import { apiUrl } from '../http/api-url';
 import type {
+  AccessStatus,
   ApiResponse,
   ApiSuccess,
   AuthSession,
@@ -25,7 +26,7 @@ const ANONYMOUS: AuthState = { status: 'anonymous', session: null, error: null }
 
 /** La sesión no existe o el backend la rechazó: hay que volver a iniciar sesión. */
 export class SessionExpiredError extends Error {
-  constructor(message = 'Debe iniciar sesión para continuar.') {
+  constructor(message = 'Tu sesión expiró. Vuelve a iniciar sesión.') {
     super(message);
     this.name = 'SessionExpiredError';
   }
@@ -89,7 +90,7 @@ export class AuthService {
       }
 
       this.tokens.clear();
-      const message = apiErrorMessage(error, 'No se pudo iniciar sesión.');
+      const message = apiErrorMessage(error, 'No pudimos iniciar tu sesión. Inténtalo de nuevo.');
       this.stateSignal.set({ status: 'error', session: null, error: message });
 
       throw new Error(message);
@@ -159,17 +160,6 @@ export class AuthService {
     return this.renew();
   }
 
-  /** Pide el correo de restablecimiento. El backend responde igual exista o no la cuenta. */
-  async forgotPassword(email: string): Promise<string> {
-    try {
-      const response = await this.post<null>('/auth/forgot-password', { email: email.trim() });
-
-      return response.message;
-    } catch (error) {
-      throw new Error(apiErrorMessage(error, 'No se pudo solicitar el restablecimiento.'));
-    }
-  }
-
   /** Define la contraseña con el token de un solo uso que llega por correo (invitación o reset). */
   async setPassword(token: string, password: string): Promise<string> {
     try {
@@ -177,7 +167,37 @@ export class AuthService {
 
       return response.message;
     } catch (error) {
-      throw new Error(apiErrorMessage(error, 'No se pudo actualizar la contraseña.'));
+      throw new Error(apiErrorMessage(error, 'No pudimos guardar la contraseña.'));
+    }
+  }
+
+  /** Indica si el correo debe crear su contraseña (primer ingreso) o iniciar sesión normalmente. */
+  async getAccessStatus(email: string): Promise<AccessStatus> {
+    try {
+      const response = await this.post<{ status: AccessStatus }>('/auth/access-status', {
+        email: email.trim(),
+      });
+
+      return response.data.status;
+    } catch (error) {
+      throw new Error(apiErrorMessage(error, 'No pudimos verificar tu correo. Inténtalo de nuevo.'));
+    }
+  }
+
+  /** Primer ingreso: guarda la contraseña de la cuenta. Después se inicia sesión con `login`. */
+  async completeFirstAccess(
+    email: string,
+    password: string,
+    passwordConfirmation: string,
+  ): Promise<void> {
+    try {
+      await this.post<{ email: string }>('/auth/first-access', {
+        email: email.trim(),
+        password,
+        passwordConfirmation,
+      });
+    } catch (error) {
+      throw new Error(apiErrorMessage(error, 'No pudimos crear tu contraseña. Inténtalo de nuevo.'));
     }
   }
 
@@ -195,7 +215,7 @@ export class AuthService {
         this.stateSignal.set({
           status: 'error',
           session: null,
-          error: apiErrorMessage(error, 'No se pudo restaurar la sesión.'),
+          error: apiErrorMessage(error, 'No pudimos recuperar tu sesión.'),
         });
       }
     }
@@ -229,12 +249,12 @@ export class AuthService {
       if (isSessionRejected(error)) {
         this.handleSessionLost();
         throw new SessionExpiredError(
-          apiErrorMessage(error, 'La sesión expiró. Inicie sesión de nuevo.'),
+          apiErrorMessage(error, 'Tu sesión expiró. Vuelve a iniciar sesión.'),
         );
       }
 
       // Falla de red o del servidor: se conserva el refresh token para reintentar.
-      throw new Error(apiErrorMessage(error, 'No se pudo renovar la sesión.'));
+      throw new Error(apiErrorMessage(error, 'No pudimos renovar tu sesión.'));
     }
 
     if (generation !== this.generation) {

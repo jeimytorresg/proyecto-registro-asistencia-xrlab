@@ -1,0 +1,139 @@
+// Panel y tabla.
+
+// Panel con borde (uso puntual; las pantallas del producto no llevan tarjetas).
+.panel {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+}
+
+.panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+
+  h2,
+  h3 {
+    margin: 0;
+  }
+}
+
+// Tabla abierta: sin caja. La cabecera lleva una línea inferior y cada fila un filete.
+// Bajo 640px cada fila pasa a bloque (requiere data-label en cada <td>).
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+
+  // Fechas y duraciones nunca se parten en dos líneas.
+  .num {
+    white-space: nowrap;
+  }
+
+  th,
+  td {
+    padding: var(--s-4) var(--s-4) var(--s-4) 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th {
+    border-bottom-color: var(--line-strong);
+    color: var(--ink-3);
+    font-size: var(--fs-label);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  td small {
+    display: block;
+    margin-top: 0.125rem;
+  }
+
+  // Columnas de igual ancho que llenan la fila (tablas cortas de gestión).
+  &.even {
+    table-layout: fixed;
+
+    td,
+    th {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  // Acciones de la fila en lista: una debajo de otra, alineadas con el texto de la columna.
+  td .row-actions {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+
+    .btn.ghost {
+      min-height: 32px; // en pantallas táctiles sube a 44 px (ver _button.scss)
+      margin-left: calc(var(--s-3) * -1);
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  .table {
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+
+    &,
+    tbody,
+    tr,
+    td {
+      display: block;
+      width: 100%;
+    }
+
+    tr {
+      padding: var(--s-3) 0;
+      border-bottom: 1px solid var(--line-strong);
+    }
+
+    td {
+      display: grid;
+      grid-template-columns: minmax(6.5rem, 38%) 1fr;
+      gap: var(--s-3);
+      padding: var(--s-2) 0;
+      border-bottom: 0;
+
+      &::before {
+        content: attr(data-label);
+        color: var(--ink-3);
+        font-size: var(--fs-caption);
+        font-weight: 600;
+      }
+
+      small {
+        grid-column: 2;
+        margin-top: calc(var(--s-2) * -1);
+      }
+    }
+  }
+}
+
+// Acciones de fila: 44 px en pantallas táctiles o angostas (gana a la regla compacta de escritorio).
+@media (pointer: coarse), (max-width: 640px) {
+  .table td .row-actions .btn.ghost {
+    min-height: var(--tap);
+  }
+}

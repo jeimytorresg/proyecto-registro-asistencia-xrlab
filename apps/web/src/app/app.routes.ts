@@ -1,3 +1,4 @@
+import { isDevMode } from '@angular/core';
 import { Routes } from '@angular/router';
 import { roleGuard } from './core/guards/role.guard';
 
@@ -5,28 +6,25 @@ export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'login' },
   {
     path: 'login',
+    title: 'Iniciar sesión',
     loadComponent: () => import('./core/pages/login-page/login-page').then((m) => m.LoginPage),
   },
   {
     path: 'set-password',
+    title: 'Crear contraseña',
     loadComponent: () =>
       import('./core/pages/set-password-page/set-password-page').then((m) => m.SetPasswordPage),
   },
   {
-    path: 'forgot-password',
-    loadComponent: () =>
-      import('./core/pages/forgot-password-page/forgot-password-page').then(
-        (m) => m.ForgotPasswordPage,
-      ),
-  },
-  {
     path: 'student',
+    title: 'Registrar asistencia',
     canActivate: [roleGuard(['STUDENT'])],
     loadComponent: () =>
       import('./student/pages/student-home/student-home').then((m) => m.StudentHome),
   },
   {
     path: 'kiosk',
+    title: 'Kiosko',
     canActivate: [roleGuard(['ADMIN', 'TEACHER'])],
     loadComponent: () => import('./kiosk/pages/kiosk-home/kiosk-home').then((m) => m.KioskHome),
   },
@@ -39,53 +37,63 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       {
         path: 'dashboard',
-        loadComponent: () =>
-          import('./admin/pages/admin-dashboard/admin-dashboard').then((m) => m.AdminDashboard),
+        title: 'Resumen operativo',
+        loadComponent: () => import('./admin/pages/admin-dashboard/admin-dashboard').then((m) => m.AdminDashboard),
       },
       {
         path: 'attendance',
-        loadComponent: () =>
-          import('./admin/pages/admin-attendance/admin-attendance').then((m) => m.AdminAttendance),
+        title: 'Registros de asistencia',
+        loadComponent: () => import('./admin/pages/admin-attendance/admin-attendance').then((m) => m.AdminAttendance),
       },
       {
         path: 'students',
-        loadComponent: () =>
-          import('./admin/pages/admin-students/admin-students').then((m) => m.AdminStudents),
+        title: 'Estudiantes',
+        loadComponent: () => import('./admin/pages/admin-students/admin-students').then((m) => m.AdminStudents),
       },
       {
         path: 'manual-records',
-        loadComponent: () =>
-          import('./admin/pages/admin-manual-records/admin-manual-records').then(
-            (m) => m.AdminManualRecords,
-          ),
+        title: 'Registro manual',
+        loadComponent: () => import('./admin/pages/admin-manual-records/admin-manual-records').then((m) => m.AdminManualRecords),
       },
       {
         path: 'audit',
-        loadComponent: () =>
-          import('./admin/pages/admin-audit/admin-audit').then((m) => m.AdminAudit),
+        title: 'Bitácora de acciones',
+        loadComponent: () => import('./admin/pages/admin-audit/admin-audit').then((m) => m.AdminAudit),
       },
       {
         path: 'teachers',
+        title: 'Docentes',
         canActivate: [roleGuard(['ADMIN'])],
         loadComponent: () =>
           import('./admin/pages/admin-teachers/admin-teachers').then((m) => m.AdminTeachers),
       },
       {
         path: 'periods',
+        title: 'Periodos académicos',
         canActivate: [roleGuard(['ADMIN'])],
         loadComponent: () =>
           import('./admin/pages/admin-periods/admin-periods').then((m) => m.AdminPeriods),
       },
       {
         path: 'kiosks',
+        title: 'Kioskos autorizados',
         canActivate: [roleGuard(['ADMIN'])],
         loadComponent: () =>
           import('./admin/pages/admin-kiosks/admin-kiosks').then((m) => m.AdminKiosks),
       },
     ],
   },
+  ...(isDevMode()
+    ? [
+        {
+          path: 'ui-kit',
+          loadComponent: () => import('./shared/pages/ui-kit/ui-kit').then((m) => m.UiKit),
+        },
+      ]
+    : []),
   {
     path: 'error',
+    title: 'Página no disponible',
     loadComponent: () => import('./shared/pages/error-page/error-page').then((m) => m.ErrorPage),
   },
   { path: '**', redirectTo: 'error' },

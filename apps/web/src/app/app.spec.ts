@@ -1,9 +1,12 @@
-import { signal } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { App } from './app';
 import type { AuthSession, UserRole } from './core/models/auth.models';
 import { AuthService } from './core/services/auth.service';
+
+@Component({ template: 'pantalla' })
+class ScreenStub {}
 
 function sessionFor(role: UserRole): AuthSession {
   return {
@@ -27,8 +30,9 @@ describe('App', () => {
   const session = signal<AuthSession | null>(null);
   const logout = vi.fn().mockResolvedValue(undefined);
 
-  async function render(): Promise<HTMLElement> {
+  async function renderAt(url: string): Promise<HTMLElement> {
     const fixture = TestBed.createComponent(App);
+    await TestBed.inject(Router).navigateByUrl(url);
     await fixture.whenStable();
 
     return fixture.nativeElement as HTMLElement;
@@ -44,41 +48,45 @@ describe('App', () => {
 
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideRouter([]), { provide: AuthService, useValue: { session, logout } }],
+      providers: [
+        provideRouter([
+          { path: 'login', component: ScreenStub },
+          { path: 'student', component: ScreenStub },
+          { path: 'kiosk', component: ScreenStub },
+        ]),
+        {
+          provide: AuthService,
+          useValue: { session, role: computed(() => session()?.role ?? null), logout },
+        },
+      ],
     }).compileComponents();
   });
 
-  it('muestra la marca de la aplicación', async () => {
-    const root = await render();
+  it('en el login no muestra la cabecera global', async () => {
+    const root = await renderAt('/login');
 
-    expect(root.querySelector('.brand strong')?.textContent).toContain('XRLAB');
+    expect(root.querySelector('.topbar')).toBeNull();
   });
 
-  it('sin sesión solo ofrece el enlace de login', async () => {
-    const root = await render();
-
-    expect(navLinks(root)).toEqual(['Login']);
-    expect(root.querySelector('.logout-button')).toBeNull();
-  });
-
-  it('a un estudiante le muestra su área y su nombre', async () => {
+  it('a un estudiante le muestra su nombre y rol, sin volver al panel', async () => {
     session.set(sessionFor('STUDENT'));
-    const root = await render();
+    const root = await renderAt('/student');
 
-    expect(navLinks(root)).toEqual(['Estudiante']);
-    expect(root.querySelector('.session-pill')?.textContent).toContain('Ada');
+    expect(root.querySelector('.who strong')?.textContent).toContain('Ada Lovelace');
+    expect(root.querySelector('.who span')?.textContent).toContain('Estudiante');
+    expect(navLinks(root)).toEqual([]);
   });
 
-  it('a un admin le muestra el panel y el kiosko', async () => {
-    session.set(sessionFor('ADMIN'));
-    const root = await render();
+  it('a un docente en el kiosko le ofrece volver al panel', async () => {
+    session.set(sessionFor('TEACHER'));
+    const root = await renderAt('/kiosk');
 
-    expect(navLinks(root)).toEqual(['Panel', 'Kiosko']);
+    expect(navLinks(root)).toEqual(['Volver al panel']);
   });
 
   it('el botón Salir cierra la sesión', async () => {
-    session.set(sessionFor('TEACHER'));
-    const root = await render();
+    session.set(sessionFor('ADMIN'));
+    const root = await renderAt('/kiosk');
 
     root.querySelector<HTMLButtonElement>('.logout-button')?.click();
 
