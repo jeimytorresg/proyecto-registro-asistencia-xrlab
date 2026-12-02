@@ -4,7 +4,9 @@
   @if (!session()) {
     <section class="idle">
       <h1>Kiosko de asistencia</h1>
-      <p>Abre la sesión para mostrar el QR de entrada y salida.</p>
+      <p>
+        {{ requestedCode() ? 'Abre la sesión para mostrar el QR de entrada y salida.' : 'Elige el kiosko cuya sesión quieres abrir.' }}
+      </p>
 
       @if (error(); as currentError) {
         <app-alert kind="err" title="No se pudo abrir el kiosko">{{ currentError }}</app-alert>
@@ -13,9 +15,39 @@
         <app-alert kind="info">{{ message }}</app-alert>
       }
 
-      <button class="btn big" type="button" [disabled]="isBusy()" [attr.aria-busy]="isBusy()" (click)="openKiosk()">
-        {{ isBusy() ? 'Abriendo…' : 'Abrir sesión' }}
-      </button>
+      @if (requestedCode(); as code) {
+        <button class="btn big" type="button" [disabled]="isBusy()" [attr.aria-busy]="isBusy()" (click)="openKiosk(code)">
+          {{ isBusy() ? 'Abriendo…' : 'Abrir sesión' }}
+        </button>
+        <a class="other" routerLink="/kiosk">Ver todos los kioscos</a>
+      } @else if (kiosks() === null) {
+        <p class="note" role="status">Cargando kioscos…</p>
+      } @else if (kiosksError(); as listError) {
+        <app-alert kind="err" title="No pudimos cargar los kioscos">{{ listError }}</app-alert>
+        <button class="btn secondary" type="button" (click)="loadKiosks()">Reintentar</button>
+      } @else if (kiosks()?.length === 0) {
+        <p class="note">No hay kioscos activos. Registra uno en el panel, sección Kioscos.</p>
+      } @else {
+        <ul class="picker" aria-label="Kioscos disponibles">
+          @for (kiosk of kiosks(); track kiosk.id) {
+            <li>
+              <span class="who">
+                <strong>{{ kiosk.name }}</strong>
+                <small>{{ kiosk.location }} · {{ kiosk.code }}</small>
+              </span>
+              <button
+                type="button"
+                [disabled]="isBusy()"
+                [attr.aria-busy]="openingCode() === kiosk.code"
+                [attr.aria-label]="'Abrir sesión en ' + kiosk.name"
+                (click)="openKiosk(kiosk.code)"
+              >
+                {{ openingCode() === kiosk.code ? 'Abriendo…' : 'Abrir sesión' }}
+              </button>
+            </li>
+          }
+        </ul>
+      }
     </section>
   } @else {
     <section class="live">

@@ -4,12 +4,15 @@ import {
   HostListener,
   OnDestroy,
   inject,
+  computed,
   signal,
 } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Copy, Maximize, Minimize, Power, RefreshCw } from 'lucide-angular';
 import * as QRCode from 'qrcode';
 import { environment } from '../../../../environments/environment';
+import type { CatalogKiosk } from '../../../core/models/admin-pc4.models';
 import type {
   KioskSessionInfo,
   QrBatchResponse,
@@ -21,7 +24,7 @@ import { Alert, Icon, Rings } from '../../../shared/ui';
 
 @Component({
   selector: 'app-kiosk-home',
-  imports: [Alert, Icon, Rings],
+  imports: [Alert, Icon, Rings, RouterLink],
   templateUrl: './kiosk-home.html',
   styleUrl: './kiosk-home.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -33,9 +36,19 @@ export class KioskHome implements OnDestroy {
 
   private readonly kioskService = inject(KioskService);
 
-  /** Kiosko a abrir: `/kiosk?codigo=XR-KIOSK-02`. Sin parámetro se usa el kiosko 01. */
-  private readonly kioskCode =
-    inject(ActivatedRoute).snapshot.queryParamMap.get('codigo')?.trim() || 'XR-KIOSK-01';
+  private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap);
+
+  /**
+   * Kiosko pedido por enlace directo (`/kiosk?codigo=XR-KIOSK-02`), p. ej. el del equipo
+   * físico. Sin código se muestra la lista de kioscos para elegir.
+   */
+  readonly requestedCode = computed(() => this.queryParams()?.get('codigo')?.trim() || null);
+
+  /** Kioscos activos a elegir; null mientras carga. */
+  readonly kiosks = signal<CatalogKiosk[] | null>(null);
+  readonly kiosksError = signal<string | null>(null);
+  /** Código del kiosko que se está abriendo (para marcar solo su botón). */
+  readonly openingCode = signal<string | null>(null);
 
   readonly session = signal<KioskSessionInfo | null>(null);
   readonly batch = signal<QrBatchResponse | null>(null);
@@ -52,6 +65,21 @@ export class KioskHome implements OnDestroy {
   private rotationTimer: ReturnType<typeof setInterval> | null = null;
   private lastRenderedToken = '';
   private isRefreshingBatch = false;
+
+  constructor() {
+    void this.loadKiosks();
+  }
+
+  async loadKiosks(): Promise<void> {
+    this.kiosksError.set(null);
+
+    try {
+      this.kiosks.set(await this.kioskService.listActiveKiosks());
+    } catch (error) {
+      this.kiosks.set([]);
+      this.kiosksError.set(this.getErrorMessage(error));
+    }
+  }
 
   ngOnDestroy(): void {
     this.stopRotation();
@@ -74,16 +102,17 @@ export class KioskHome implements OnDestroy {
     }
   }
 
-  async openKiosk(): Promise<void> {
+  async openKiosk(kioskCode: string): Promise<void> {
     if (this.isBusy()) {
       return;
     }
 
     this.isBusy.set(true);
+    this.openingCode.set(kioskCode);
     this.error.set(null);
 
     try {
-      const result = await this.kioskService.openSession(this.kioskCode);
+      const result = await this.kioskService.openSession(kioskCode);
 
       this.session.set(result.session);
       this.statusMessage.set('');
@@ -94,6 +123,7 @@ export class KioskHome implements OnDestroy {
       this.error.set(this.getErrorMessage(error));
     } finally {
       this.isBusy.set(false);
+      this.openingCode.set(null);
     }
   }
 

@@ -61,6 +61,99 @@
     font-size: 1.25rem;
     border-radius: 10px;
   }
+
+  .note {
+    font-size: 1.125rem;
+  }
+
+  .other {
+    color: #c9d6e2;
+    font-size: 1rem;
+    font-weight: 600;
+    text-underline-offset: 0.25em;
+
+    &:hover {
+      color: #fff;
+    }
+  }
+}
+
+// Lista de kioscos: las filas "flotan" y se desvanecen arriba y abajo cuando hay más
+// de las que caben; la barra de scroll no se ve.
+.picker {
+  width: min(34rem, 88vw);
+  max-height: min(21rem, 46dvh);
+  margin: var(--s-2) 0 0;
+  padding: 1.25rem 0;
+  list-style: none;
+  display: grid;
+  gap: var(--s-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent);
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-4);
+    padding: var(--s-3) var(--s-3) var(--s-3) var(--s-5);
+    border-radius: var(--r-panel);
+    background: rgb(255 255 255 / 0.07);
+    text-align: left;
+  }
+
+  .who {
+    display: grid;
+    min-width: 0;
+
+    strong {
+      overflow: hidden;
+      color: #fff;
+      font-size: 1.125rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    small {
+      overflow: hidden;
+      color: #c9d6e2;
+      font-size: 0.875rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  button {
+    flex: none;
+    min-height: var(--tap);
+    padding-inline: var(--s-4);
+    border: 1px solid rgb(255 255 255 / 0.4);
+    border-radius: var(--r-control);
+    background: transparent;
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+      border-color: var(--yellow-500);
+      background: var(--yellow-500);
+      color: var(--blue-900);
+    }
+
+    &:disabled {
+      cursor: progress;
+      opacity: 0.6;
+    }
+  }
 }
 
 .live {

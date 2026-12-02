@@ -1,4 +1,5 @@
 import { inject, Injectable } from '@angular/core';
+import type { AdminCatalogs, CatalogKiosk } from '../models/admin-pc4.models';
 import type { ApiResponse } from '../models/auth.models';
 import type {
   KioskCloseResponse,
@@ -12,6 +13,13 @@ import { ApiClientService } from './api-client.service';
 })
 export class KioskService {
   private readonly api = inject(ApiClientService);
+
+  /** Kioscos activos para elegir cuál abrir (se leen del catálogo del panel). */
+  async listActiveKiosks(): Promise<CatalogKiosk[]> {
+    const response = await this.api.get<AdminCatalogs>('/admin/catalogs');
+
+    return this.unwrap(response).kiosks.filter((kiosk) => kiosk.active);
+  }
 
   async openSession(kioskCode = 'XR-KIOSK-01'): Promise<KioskOpenResponse> {
     const response = await this.api.post<KioskOpenResponse, { kioskCode: string }>(
