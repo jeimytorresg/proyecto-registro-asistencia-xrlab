@@ -15,6 +15,8 @@ export interface UserProfile {
 
 export interface UserWithCredentials extends UserProfile {
   passwordHash: string | null;
+  /** Los access tokens emitidos antes de esta fecha ya no valen (restablecer acceso, contraseña nueva). */
+  sessionsRevokedAt: Date | null;
 }
 
 interface UserRow {
@@ -27,10 +29,12 @@ interface UserRow {
   active: boolean;
   last_login_at: Date | null;
   password_hash: string | null;
+  sessions_revoked_at: Date | null;
 }
 
 const USER_COLUMNS = `
-  id, firebase_uid, email::text as email, role, first_name, last_name, active, last_login_at, password_hash
+  id, firebase_uid, email::text as email, role, first_name, last_name, active, last_login_at, password_hash,
+  sessions_revoked_at
 `;
 
 function toUser(row: UserRow): UserWithCredentials {
@@ -44,12 +48,13 @@ function toUser(row: UserRow): UserWithCredentials {
     active: row.active,
     lastLoginAt: row.last_login_at?.toISOString() ?? null,
     passwordHash: row.password_hash,
+    sessionsRevokedAt: row.sessions_revoked_at,
   };
 }
 
-/** Quita el hash antes de exponer el usuario fuera del módulo de auth. */
+/** Quita los datos de credenciales antes de exponer el usuario fuera del módulo de auth. */
 export function toPublicProfile(user: UserWithCredentials): UserProfile {
-  const { passwordHash: _passwordHash, ...profile } = user;
+  const { passwordHash: _passwordHash, sessionsRevokedAt: _sessionsRevokedAt, ...profile } = user;
 
   return profile;
 }
@@ -80,6 +85,14 @@ export class UsersRepository {
     await this.db.query(
       `update users_profiles set password_hash = $2, updated_at = now() where id = $1;`,
       [id, passwordHash],
+    );
+  }
+
+  /** Invalida los access tokens ya emitidos. Truncado al segundo porque el `iat` del JWT está en segundos. */
+  async markSessionsRevoked(id: string): Promise<void> {
+    await this.db.query(
+      `update users_profiles set sessions_revoked_at = date_trunc('second', now()), updated_at = now() where id = $1;`,
+      [id],
     );
   }
 

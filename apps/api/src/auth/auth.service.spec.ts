@@ -30,12 +30,13 @@ function buildUser(overrides: Partial<UserWithCredentials> = {}): UserWithCreden
     active: true,
     lastLoginAt: null,
     passwordHash: null,
+    sessionsRevokedAt: null,
     ...overrides,
   };
 }
 
 describe('AuthService', () => {
-  let users: jest.Mocked<Pick<UsersRepository, 'findByEmail' | 'findById' | 'setPasswordHash' | 'touchLastLogin'>>;
+  let users: jest.Mocked<Pick<UsersRepository, 'findByEmail' | 'findById' | 'setPasswordHash' | 'markSessionsRevoked' | 'touchLastLogin'>>;
   let tokensRepo: jest.Mocked<
     Pick<
       AuthTokensRepository,
@@ -64,6 +65,7 @@ describe('AuthService', () => {
       findByEmail: jest.fn(),
       findById: jest.fn(),
       setPasswordHash: jest.fn().mockResolvedValue(undefined),
+      markSessionsRevoked: jest.fn().mockResolvedValue(undefined),
       touchLastLogin: jest.fn().mockResolvedValue(undefined),
     };
     tokensRepo = {
@@ -208,6 +210,7 @@ describe('AuthService', () => {
       expect(savedHash).toMatch(/^\$argon2id\$/);
       expect(savedHash).not.toContain('nueva-contraseña-1');
       expect(tokensRepo.revokeAllForUser).toHaveBeenCalledWith('user-1');
+      expect(users.markSessionsRevoked).toHaveBeenCalledWith('user-1');
     });
 
     it('busca el token por su hash', async () => {
@@ -270,23 +273,6 @@ describe('AuthService', () => {
       mail.send.mockRejectedValue(new Error('Resend caído'));
 
       await expect(service.forgotPassword('ana@xrlab.test')).resolves.toBeUndefined();
-    });
-  });
-
-  describe('sendInvitation', () => {
-    it('genera un token INVITE para el usuario', async () => {
-      users.findById.mockResolvedValue(buildUser());
-
-      await service.sendInvitation('user-1');
-
-      expect(tokensRepo.createAuthToken).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'INVITE' }));
-      expect(mail.send).toHaveBeenCalledTimes(1);
-    });
-
-    it('lanza NOT_FOUND si el perfil no existe', async () => {
-      users.findById.mockResolvedValue(null);
-
-      await expect(service.sendInvitation('nadie')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 });

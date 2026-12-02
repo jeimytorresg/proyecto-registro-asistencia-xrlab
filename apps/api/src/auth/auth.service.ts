@@ -121,6 +121,7 @@ export class AuthService {
 
     await this.users.setPasswordHash(userId, await this.passwords.hash(password));
     await this.tokensRepo.revokeAllForUser(userId);
+    await this.users.markSessionsRevoked(userId);
   }
 
   /** Siempre termina sin error, exista o no la cuenta, para no revelar qué correos están registrados. */
@@ -134,17 +135,6 @@ export class AuthService {
     } catch (error) {
       this.logger.error(`No se pudo procesar el restablecimiento: ${describeError(error)}`);
     }
-  }
-
-  /** Genera el token de invitación y envía el correo. Lo usará el módulo admin al crear usuarios. */
-  async sendInvitation(userProfileId: string): Promise<void> {
-    const user = await this.users.findById(userProfileId);
-
-    if (!user) {
-      throw new ApiError(404, 'NOT_FOUND', 'Perfil de usuario no encontrado.');
-    }
-
-    await this.sendAuthLink(user, 'INVITE');
   }
 
   private async sendAuthLink(user: UserWithCredentials, purpose: AuthTokenPurpose): Promise<void> {

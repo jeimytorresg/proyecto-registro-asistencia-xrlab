@@ -15,6 +15,7 @@ function buildUser(overrides: Partial<UserWithCredentials> = {}): UserWithCreden
     active: true,
     lastLoginAt: null,
     passwordHash: 'secret-hash',
+    sessionsRevokedAt: null,
     ...overrides,
   };
 }
@@ -70,7 +71,7 @@ describe('JwtAuthGuard', () => {
   });
 
   it('deja pasar y adjunta el usuario, sin exponer el hash de contraseña', async () => {
-    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN' });
+    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN', issuedAt: 1_700_000_000 });
     users.findById.mockResolvedValue(buildUser());
     const { context, request } = buildContext('Bearer bueno');
 
@@ -80,8 +81,32 @@ describe('JwtAuthGuard', () => {
     expect(JSON.stringify(request.authUser)).not.toContain('secret-hash');
   });
 
+  it('rechaza un token emitido antes de que se cerraran las sesiones del usuario', async () => {
+    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN', issuedAt: 1_700_000_000 });
+    users.findById.mockResolvedValue(buildUser({ sessionsRevokedAt: new Date(1_700_000_001_000) }));
+    const { context } = buildContext('Bearer bueno');
+
+    await expect(guard.canActivate(context)).rejects.toMatchObject({ code: 'AUTH_INVALID_TOKEN' });
+  });
+
+  it('rechaza también un token emitido en el mismo segundo del cierre de sesiones', async () => {
+    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN', issuedAt: 1_700_000_001 });
+    users.findById.mockResolvedValue(buildUser({ sessionsRevokedAt: new Date(1_700_000_001_000) }));
+    const { context } = buildContext('Bearer bueno');
+
+    await expect(guard.canActivate(context)).rejects.toMatchObject({ code: 'AUTH_INVALID_TOKEN' });
+  });
+
+  it('acepta un token emitido después del cierre de sesiones', async () => {
+    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN', issuedAt: 1_700_000_002 });
+    users.findById.mockResolvedValue(buildUser({ sessionsRevokedAt: new Date(1_700_000_001_000) }));
+    const { context } = buildContext('Bearer bueno');
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+  });
+
   it('bloquea a un usuario desactivado aunque su token siga vigente', async () => {
-    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN' });
+    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN', issuedAt: 1_700_000_000 });
     users.findById.mockResolvedValue(buildUser({ active: false }));
     const { context } = buildContext('Bearer bueno');
 
@@ -89,7 +114,7 @@ describe('JwtAuthGuard', () => {
   });
 
   it('bloquea si el rol del token ya no coincide con el del perfil', async () => {
-    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN' });
+    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'ADMIN', issuedAt: 1_700_000_000 });
     users.findById.mockResolvedValue(buildUser({ role: 'STUDENT' }));
     const { context } = buildContext('Bearer bueno');
 
@@ -97,7 +122,7 @@ describe('JwtAuthGuard', () => {
   });
 
   it('bloquea a un rol no permitido en la ruta', async () => {
-    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'STUDENT' });
+    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'STUDENT', issuedAt: 1_700_000_000 });
     users.findById.mockResolvedValue(buildUser({ role: 'STUDENT' }));
     const { context } = buildContext('Bearer bueno', ['ADMIN', 'TEACHER']);
 
@@ -105,7 +130,7 @@ describe('JwtAuthGuard', () => {
   });
 
   it('permite un rol incluido en la ruta', async () => {
-    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'TEACHER' });
+    tokens.verifyAccessToken.mockResolvedValue({ sub: 'user-1', role: 'TEACHER', issuedAt: 1_700_000_000 });
     users.findById.mockResolvedValue(buildUser({ role: 'TEACHER' }));
     const { context } = buildContext('Bearer bueno', ['ADMIN', 'TEACHER']);
 

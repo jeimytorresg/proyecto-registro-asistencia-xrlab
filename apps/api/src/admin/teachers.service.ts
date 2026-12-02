@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service';
-import { AuthService } from '../auth/auth.service';
 import { ApiError } from '../common/api-error';
 import { DatabaseService } from '../database/database.service';
-import { AccountsService } from './accounts.service';
+import { type AccessResult, AccountsService, assertCanResetAccess } from './accounts.service';
 import type { SaveTeacherDto } from './admin.schemas';
 import type { AdminActor, CatalogTeacher } from './admin.types';
 
@@ -33,10 +32,9 @@ export class TeachersService {
     private readonly db: DatabaseService,
     private readonly audit: AuditService,
     private readonly accounts: AccountsService,
-    private readonly auth: AuthService,
   ) {}
 
-  async save(input: SaveTeacherDto, actor: AdminActor): Promise<CatalogTeacher & { invitationPending: boolean }> {
+  async save(input: SaveTeacherDto, actor: AdminActor): Promise<CatalogTeacher & { firstAccessPending: boolean }> {
     return this.db.withTransaction(async (client) => {
       const profileId = await this.upsertProfile(client, input);
       const teacher = input.id
@@ -54,7 +52,7 @@ export class TeachersService {
         requestId: actor.requestId,
       });
 
-      return { ...toCatalogTeacher(teacher), invitationPending: account.invitationPending };
+      return { ...toCatalogTeacher(teacher), firstAccessPending: account.firstAccessPending };
     });
   }
 
@@ -84,40 +82,25 @@ export class TeachersService {
     });
   }
 
-  async sendInvitation(id: string, actor: AdminActor): Promise<{ email: string; invitationPending: boolean }> {
-    const prepared = await this.db.withTransaction(async (client) => {
-      const result = await client.query<{ user_profile_id: string | null; active: boolean }>(
-        'select user_profile_id, active from teachers where id = $1',
-        [id],
-      );
-      const row = result.rows[0];
+  /** Restablece el acceso: sin contraseña y con primer ingreso habilitado. Solo ADMIN (ver `assertCanResetAccess`). */
+  async resetAccess(id: string, actor: AdminActor): Promise<AccessResult> {
+    assertCanResetAccess(actor);
 
-      if (!row?.user_profile_id) {
-        throw new ApiError(404, 'NOT_FOUND', 'Registro no encontrado.');
-      }
-
-      if (!row.active) {
-        throw new ApiError(409, 'INACTIVE', 'No se puede invitar a un registro desactivado.');
-      }
-
-      const account = await this.accounts.ensureAccount(client, { profileId: row.user_profile_id, role: 'TEACHER' });
+    return this.db.withTransaction(async (client) => {
+      const account = await this.accounts.resetRecordAccess(client, 'teachers', id);
 
       await this.audit.record(client, {
         actorUserProfileId: actor.userProfileId,
         actorRole: actor.role,
-        action: 'INVITATION_SENT',
+        action: 'ACCESS_RESET',
         entityType: 'teachers',
         entityId: id,
         newData: { email: account.email },
         requestId: actor.requestId,
       });
 
-      return { profileId: row.user_profile_id, account };
+      return account;
     });
-
-    await this.auth.sendInvitation(prepared.profileId);
-
-    return prepared.account;
   }
 
   private async upsertProfile(client: PoolClient, input: SaveTeacherDto): Promise<string> {

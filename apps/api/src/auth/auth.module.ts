@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
+import { AuditModule } from '../audit/audit.module';
 import type { Env } from '../config/env.schema';
 import { AuthTokensRepository } from './auth-tokens.repository';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { FirstAccessService } from './first-access.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { MailService } from './mail.service';
 import { PasswordService } from './password.service';
@@ -13,6 +15,7 @@ import { UsersRepository } from './users.repository';
 
 @Module({
   imports: [
+    AuditModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => ({
@@ -26,6 +29,7 @@ import { UsersRepository } from './users.repository';
   providers: [
     AuthService,
     AuthTokensRepository,
+    FirstAccessService,
     JwtAuthGuard,
     MailService,
     PasswordService,

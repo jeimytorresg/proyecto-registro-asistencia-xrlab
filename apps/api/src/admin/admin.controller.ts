@@ -40,6 +40,7 @@ const EXPORT_THROTTLE_LIMIT = 5;
 const EXPORT_THROTTLE_TTL_MS = 60_000;
 const DEFAULT_LIST_LIMIT = 100;
 const DEFAULT_EXPORT_LIMIT = 1000;
+const RESET_ACCESS_MESSAGE = 'Acceso restablecido. Deberá crear una contraseña en su próximo ingreso.';
 
 /** Las rutas de este controlador exigen ADMIN o TEACHER, por lo que el rol del actor nunca es STUDENT. */
 const toActor = (user: AuthenticatedUser, requestId: string): AdminActor => ({
@@ -154,14 +155,6 @@ export class AdminController {
     return this.students.deactivate(user, id, toActor(user, requestId));
   }
 
-  @Post('students/:id/invitation')
-  @HttpCode(200)
-  @Auth('ADMIN', 'TEACHER')
-  @ResponseMessage('Cuenta lista para invitación.')
-  inviteStudent(@Param('id', uuid) id: string, @CurrentUser() user: AuthenticatedUser, @RequestId() requestId: string) {
-    return this.students.sendInvitation(user, id, toActor(user, requestId));
-  }
-
   @Post('manual-records')
   @HttpCode(200)
   @Auth('ADMIN', 'TEACHER')
@@ -196,12 +189,21 @@ export class AdminController {
     return this.teachers.deactivate(id, toActor(user, requestId));
   }
 
-  @Post('teachers/:id/invitation')
+  // Restablecer acceso es solo de ADMIN: el primer ingreso pide solo el correo (ver assertCanResetAccess).
+  @Post('students/:id/reset-access')
   @HttpCode(200)
   @Auth('ADMIN')
-  @ResponseMessage('Cuenta lista para invitación.')
-  inviteTeacher(@Param('id', uuid) id: string, @CurrentUser() user: AuthenticatedUser, @RequestId() requestId: string) {
-    return this.teachers.sendInvitation(id, toActor(user, requestId));
+  @ResponseMessage(RESET_ACCESS_MESSAGE)
+  resetStudentAccess(@Param('id', uuid) id: string, @CurrentUser() user: AuthenticatedUser, @RequestId() requestId: string) {
+    return this.students.resetAccess(id, toActor(user, requestId));
+  }
+
+  @Post('teachers/:id/reset-access')
+  @HttpCode(200)
+  @Auth('ADMIN')
+  @ResponseMessage(RESET_ACCESS_MESSAGE)
+  resetTeacherAccess(@Param('id', uuid) id: string, @CurrentUser() user: AuthenticatedUser, @RequestId() requestId: string) {
+    return this.teachers.resetAccess(id, toActor(user, requestId));
   }
 
   @Post('periods')

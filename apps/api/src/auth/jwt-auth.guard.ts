@@ -8,6 +8,8 @@ import { toPublicProfile, UsersRepository, type UserProfile } from './users.repo
 
 export const ROLES_KEY = 'xrlab:roles';
 
+const MS_PER_SECOND = 1000;
+
 export interface AuthenticatedUser {
   id: string;
   email: string;
@@ -57,6 +59,12 @@ export class JwtAuthGuard implements CanActivate {
 
     if (!user?.active) {
       throw new ApiError(403, 'ROLE_FORBIDDEN', 'El usuario no tiene un perfil activo en XRLAB.');
+    }
+
+    // También cae el token del mismo segundo: tras cerrar sesiones nadie puede volver a entrar en ese segundo
+    // (restablecer acceso borra la contraseña; un enlace nuevo exige ir al login después).
+    if (user.sessionsRevokedAt && payload.issuedAt * MS_PER_SECOND <= user.sessionsRevokedAt.getTime()) {
+      throw new ApiError(401, 'AUTH_INVALID_TOKEN', 'La sesión se cerró. Inicie sesión de nuevo.');
     }
 
     if (user.role !== payload.role) {

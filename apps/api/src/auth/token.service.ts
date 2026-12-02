@@ -10,6 +10,11 @@ export interface AccessTokenPayload {
   role: UserRole;
 }
 
+export interface VerifiedAccessToken extends AccessTokenPayload {
+  /** `iat` del JWT, en segundos. Sin `iat` se toma 0: más viejo que cualquier cierre de sesiones. */
+  issuedAt: number;
+}
+
 export interface OpaqueToken {
   /** Valor que se entrega al cliente (o se envía por correo). Nunca se guarda. */
   token: string;
@@ -42,15 +47,17 @@ export class TokenService {
   }
 
   /** Devuelve el payload o `null` si el token es inválido, está vencido o no trae un rol válido. */
-  async verifyAccessToken(token: string): Promise<AccessTokenPayload | null> {
+  async verifyAccessToken(token: string): Promise<VerifiedAccessToken | null> {
     try {
-      const decoded = await this.jwt.verifyAsync<{ sub?: unknown; role?: unknown }>(token);
+      const decoded = await this.jwt.verifyAsync<{ sub?: unknown; role?: unknown; iat?: unknown }>(token);
 
       if (typeof decoded.sub !== 'string' || !isUserRole(decoded.role)) {
         return null;
       }
 
-      return { sub: decoded.sub, role: decoded.role };
+      const issuedAt = typeof decoded.iat === 'number' ? decoded.iat : 0;
+
+      return { sub: decoded.sub, role: decoded.role, issuedAt };
     } catch {
       return null;
     }

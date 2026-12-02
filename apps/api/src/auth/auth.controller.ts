@@ -1,9 +1,14 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { RequestId } from '../common/request-id.decorator';
 import { ResponseMessage } from '../common/response-message.decorator';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import { Auth, CurrentUser } from './auth.decorators';
 import {
+  type AccessStatusDto,
+  accessStatusSchema,
+  type FirstAccessDto,
+  firstAccessSchema,
   type ForgotPasswordDto,
   forgotPasswordSchema,
   type LoginDto,
@@ -14,6 +19,7 @@ import {
   setPasswordSchema,
 } from './auth.schemas';
 import { AuthService, type SessionTokens } from './auth.service';
+import { type AccessStatus, FirstAccessService } from './first-access.service';
 import type { AuthenticatedUser } from './jwt-auth.guard';
 
 /** Límite estricto para los endpoints que prueban credenciales o disparan correos. */
@@ -21,7 +27,10 @@ const SENSITIVE_THROTTLE = { default: { limit: 5, ttl: 60_000 } };
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly firstAccess: FirstAccessService,
+  ) {}
 
   @Post('login')
   @HttpCode(200)
@@ -56,6 +65,29 @@ export class AuthController {
     await this.auth.setPassword(body.token, body.password);
 
     return null;
+  }
+
+  /** Público: decide si el login pide la contraseña o la creación de contraseña (primer ingreso). */
+  @Post('access-status')
+  @HttpCode(200)
+  @Throttle(SENSITIVE_THROTTLE)
+  @ResponseMessage('Estado de acceso consultado.')
+  async accessStatus(
+    @Body(new ZodBodyPipe(accessStatusSchema)) body: AccessStatusDto,
+  ): Promise<{ status: AccessStatus }> {
+    return { status: await this.firstAccess.status(body.email) };
+  }
+
+  /** Público: primer ingreso, guarda la contraseña de una cuenta registrada que aún no la tiene. */
+  @Post('first-access')
+  @HttpCode(200)
+  @Throttle(SENSITIVE_THROTTLE)
+  @ResponseMessage('Contraseña creada. Ya puede iniciar sesión.')
+  firstAccessComplete(
+    @Body(new ZodBodyPipe(firstAccessSchema)) body: FirstAccessDto,
+    @RequestId() requestId: string,
+  ): Promise<{ email: string }> {
+    return this.firstAccess.complete(body.email, body.password, requestId);
   }
 
   @Post('forgot-password')

@@ -1,11 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service';
-import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
 import { ApiError } from '../common/api-error';
 import { DatabaseService } from '../database/database.service';
-import { AccountsService } from './accounts.service';
+import { type AccessResult, AccountsService, assertCanResetAccess } from './accounts.service';
 import { AdminAccessService } from './admin-access.service';
 import type { AdminActor, CatalogStudent } from './admin.types';
 import type { SaveStudentDto } from './admin.schemas';
@@ -41,14 +40,13 @@ export class StudentsService {
     private readonly audit: AuditService,
     private readonly access: AdminAccessService,
     private readonly accounts: AccountsService,
-    private readonly auth: AuthService,
   ) {}
 
   async save(
     user: AuthenticatedUser,
     input: SaveStudentDto,
     actor: AdminActor,
-  ): Promise<CatalogStudent & { invitationPending: boolean }> {
+  ): Promise<CatalogStudent & AccessResult> {
     const actorTeacherId = await this.access.teacherIdFor(user);
     const forcedTeacherId = actorTeacherId ?? input.teacherId ?? null;
 
@@ -76,7 +74,7 @@ export class StudentsService {
         requestId: actor.requestId,
       });
 
-      return { ...toCatalogStudent(student), invitationPending: account.invitationPending };
+      return { ...toCatalogStudent(student), firstAccessPending: account.firstAccessPending };
     });
   }
 
@@ -110,49 +108,25 @@ export class StudentsService {
     });
   }
 
-  /** Envía el correo de invitación (ya no lo hace el cliente) y devuelve si la persona aún no tiene contraseña. */
-  async sendInvitation(
-    user: AuthenticatedUser,
-    id: string,
-    actor: AdminActor,
-  ): Promise<{ email: string; invitationPending: boolean }> {
-    const actorTeacherId = await this.access.teacherIdFor(user);
+  /** Restablece el acceso: sin contraseña y con primer ingreso habilitado. Solo ADMIN (ver `assertCanResetAccess`). */
+  async resetAccess(id: string, actor: AdminActor): Promise<AccessResult> {
+    assertCanResetAccess(actor);
 
-    const prepared = await this.db.withTransaction(async (client) => {
-      await this.access.assertTeacherCanAccessStudent(client, actorTeacherId, id);
-
-      const result = await client.query<{ user_profile_id: string | null; active: boolean }>(
-        'select user_profile_id, active from students where id = $1',
-        [id],
-      );
-      const row = result.rows[0];
-
-      if (!row?.user_profile_id) {
-        throw new ApiError(404, 'NOT_FOUND', 'Registro no encontrado.');
-      }
-
-      if (!row.active) {
-        throw new ApiError(409, 'INACTIVE', 'No se puede invitar a un registro desactivado.');
-      }
-
-      const account = await this.accounts.ensureAccount(client, { profileId: row.user_profile_id, role: 'STUDENT' });
+    return this.db.withTransaction(async (client) => {
+      const account = await this.accounts.resetRecordAccess(client, 'students', id);
 
       await this.audit.record(client, {
         actorUserProfileId: actor.userProfileId,
         actorRole: actor.role,
-        action: 'INVITATION_SENT',
+        action: 'ACCESS_RESET',
         entityType: 'students',
         entityId: id,
         newData: { email: account.email },
         requestId: actor.requestId,
       });
 
-      return { profileId: row.user_profile_id, account };
+      return account;
     });
-
-    await this.auth.sendInvitation(prepared.profileId);
-
-    return prepared.account;
   }
 
   /** Rechaza antes de escribir si el correo ya pertenece a un perfil con otro rol (p. ej. un ADMIN). */
