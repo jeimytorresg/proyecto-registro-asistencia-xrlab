@@ -7,6 +7,7 @@ import { AdminModule } from './admin/admin.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { AuthModule } from './auth/auth.module';
 import { DatabaseModule } from './database/database.module';
+import { DeviceErrorsModule } from './device-errors/device-errors.module';
 import { HealthModule } from './health/health.module';
 import { KioskModule } from './kiosk/kiosk.module';
 
@@ -30,6 +31,7 @@ import { KioskModule } from './kiosk/kiosk.module';
     KioskModule,
     AttendanceModule,
     AdminModule,
+    DeviceErrorsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

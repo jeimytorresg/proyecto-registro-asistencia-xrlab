@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import {
   CalendarRange,
+  CameraOff,
   ClipboardList,
   Ellipsis,
   GraduationCap,
@@ -37,6 +38,7 @@ const NAV: NavItem[] = [
   { path: '/admin/teachers', label: 'Docentes', icon: UserCog, adminOnly: true },
   { path: '/admin/periods', label: 'Periodos', icon: CalendarRange, adminOnly: true },
   { path: '/admin/kiosks', label: 'Kioskos', icon: MonitorSmartphone, adminOnly: true },
+  { path: '/admin/device-errors', label: 'Errores de cámara', icon: CameraOff, adminOnly: true },
 ];
 
 /** En móvil la barra inferior muestra solo estos accesos; el resto va en "Más". */

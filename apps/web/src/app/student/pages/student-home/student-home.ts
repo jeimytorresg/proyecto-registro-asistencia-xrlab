@@ -19,6 +19,7 @@ import type {
 } from '../../../core/models/attendance.models';
 import { AttendanceService } from '../../../core/services/attendance.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { DeviceErrorReporterService } from '../../../core/services/device-error-reporter.service';
 import { fmt } from '../../../shared/format';
 import { Alert, Icon, Rings } from '../../../shared/ui';
 
@@ -45,6 +46,7 @@ export class StudentHome implements OnDestroy {
   readonly firstName = computed(() => this.auth.session()?.profile.firstName ?? '');
 
   private readonly attendanceService = inject(AttendanceService);
+  private readonly deviceErrors = inject(DeviceErrorReporterService);
   private readonly fb = inject(FormBuilder);
   private readonly codeReader = new BrowserQRCodeReader();
 
@@ -122,6 +124,7 @@ export class StudentHome implements OnDestroy {
     } catch (error) {
       this.cameraActive.set(false);
       this.error.set(this.getErrorMessage(error));
+      this.deviceErrors.report('CAMERA_START', error);
     }
   }
 

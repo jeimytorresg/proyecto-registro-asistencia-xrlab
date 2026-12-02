@@ -81,6 +81,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./admin/pages/admin-kiosks/admin-kiosks').then((m) => m.AdminKiosks),
       },
+      {
+        path: 'device-errors',
+        title: 'Errores de cámara',
+        canActivate: [roleGuard(['ADMIN'])],
+        loadComponent: () =>
+          import('./admin/pages/admin-device-errors/admin-device-errors').then((m) => m.AdminDeviceErrors),
+      },
     ],
   },
   ...(isDevMode()
