@@ -1,10 +1,74 @@
 # Migración de Firebase Functions a un backend NestJS
 
-Estado: **Fases 0, 1, 2 y 3 hechas** (rama `feat/migracion-nest`, commiteadas, aún sin push). **Fase 4 (frontend)
-implementada, revisada y con tests, sin commit**: falta la prueba en el navegador. Ver "Para retomar la Fase 4".
-Después: Fase 5 (usuarios).
+Estado (2026-12-01): **el código de la migración está completo** en la rama `feat/migracion-nest` (sin push).
+Fases 0 a 6 hechas; la Fase 7 (calidad) está en curso, ver "Pendiente". El paso a producción necesita acciones del
+equipo con acceso a Firebase, Neon y Vercel: ver "Para pasar a producción".
 
-## Para retomar la Fase 4 (2026-11-25)
+## Para pasar a producción (pasos del equipo, en este orden)
+
+La base de Neon es la misma que usa hoy el backend Express desplegado. Las migraciones 0004 a 0006 solo **agregan**
+columnas y tablas, así que se pueden correr antes del corte sin romper nada.
+
+1. **Migraciones en Neon** (cadena `-pooler`). Antes, `npm run database:install`. Después:
+   `DATABASE_URL=<neon> npm run database:migrate:auth`, luego `database:migrate:first-access` y
+   `database:migrate:firebase-hash`.
+2. **Variables de entorno en Vercel** (Production). Generar los secretos con
+   `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`:
+   - `NODE_ENV=production`, `DATABASE_URL` (Neon `-pooler`), `PG_POOL_MAX=2`.
+   - `CORS_ORIGINS=https://<dominio de Vercel>` y `APP_BASE_URL=https://<dominio de Vercel>`.
+   - `JWT_ACCESS_SECRET` y `QR_SIGNING_KEY` (mínimo 32 caracteres cada uno, distintos).
+   - `FIREBASE_HASH_SIGNER_KEY`, `FIREBASE_HASH_SALT_SEPARATOR`, `FIREBASE_HASH_ROUNDS`, `FIREBASE_HASH_MEM_COST`:
+     Firebase console → Authentication → Users → menú ⋮ → *Password hash parameters*.
+   - `RESEND_API_KEY` y `MAIL_FROM` son opcionales (el primer ingreso no usa correo).
+   - Quitar `FIREBASE_SERVICE_ACCOUNT_KEY` y cualquier otra variable de Firebase.
+3. **Exportar e importar usuarios** justo antes de desplegar (así nadie alcanza a cambiar su contraseña en medio):
+   - `firebase auth:export firebase-users.json --format=json --project xrlab-asistencia-2f3e3`
+   - `cd apps/api && npm ci && npm run build`
+   - `DATABASE_URL=<neon> node dist/cli/import-firebase-users.js ../../firebase-users.json` (modo prueba: revisar
+     el resumen) y luego lo mismo con `--apply`.
+   - **Borrar `firebase-users.json`**: contiene los hashes de contraseñas (está en `.gitignore`).
+4. **Merge de la rama a `main`** (por PR; `origin` es el repo de jeimytorresg). Vercel despliega solo.
+5. **Probar en producción**: login de una cuenta existente con su contraseña de siempre, primer ingreso de una
+   cuenta nueva creada desde el panel, restablecer acceso, kiosko (QR) y exportar Excel.
+6. Cuando todo funcione: desactivar Firebase Authentication y borrar la Function `xrlabApi` en la consola.
+
+Quien no pueda entrar después del corte (cuenta creada en el sistema viejo entre el export y el despliegue, o que no
+estaba en el export) se resuelve desde el panel con **Restablecer acceso**: la persona crea su contraseña en el login.
+
+## Lo hecho el 2026-12-01
+
+- **Fase 4 cerrada:** frontend sin Firebase, revisado por `code-reviewer` y `security-reviewer` (sin hallazgos
+  críticos ni altos; los medios se corrigieron: carreras de sesión, guard ante fallas de red, credenciales demo
+  fuera del bundle, token fuera de la URL en `/set-password`).
+- **Merge de `origin/main`** (17 commits de jeimytorresg: rediseño completo del frontend, primer ingreso, restablecer
+  acceso y despliegue en Vercel). Se conservó el rediseño y se cambió Firebase por el auth de Nest.
+- **Primer ingreso y restablecer acceso en Nest** (`/auth/access-status`, `/auth/first-access`,
+  `/admin/{students,teachers}/:id/reset-access`), con dos mejoras sobre la versión de Firebase:
+  `first_access_enabled` (solo las cuentas habilitadas desde el panel se pueden "reclamar"; las existentes no) y
+  `sessions_revoked_at` (restablecer acceso invalida también los access tokens ya emitidos).
+- **Fase 5:** importación de las contraseñas de Firebase (scrypt de Firebase validado con su vector oficial): nadie
+  tiene que cambiar su contraseña; en el primer login se reemplaza por argon2id.
+- **Fase 6:** la API corre como función de Vercel (`api/index.mjs` → `apps/api/dist/serverless.js`); se eliminaron
+  `functions/`, `firebase.json` y `.firebaserc`; los `pcN-verify` viven en `apps/api/scripts/verify/`.
+- **Verificación local:** smoke de auth y del flujo de primer ingreso contra Postgres real; `pc1`-`pc4` pasan contra
+  la API (pc1-pc3 a través del handler de Vercel simulado); builds de prod y dev del frontend.
+- `/forgot-password` se quitó del frontend (en main la recuperación la hace el admin). La API conserva
+  `forgot-password` y `set-password` por si más adelante se configura correo.
+
+## Pendiente
+
+- **Fase 7 (calidad):** cobertura de la API al 80 % en las cuatro métricas (`jest.config.js` lo exige) y revisión de
+  seguridad del auth del backend (incluye lo nuevo). En curso.
+- **Junior A:** specs de `TokenService`, `PasswordService`, `ZodBodyPipe` y `MailService`, README de la API y el
+  Dockerfile (opcional).
+- **Deuda conocida:** el refresh rotativo no tiene ventana de gracia; `forgot-password` tarda más si la cuenta existe;
+  el rate limit es en memoria por instancia (en Vercel es menos efectivo); los periodos y kioskos no se auditan y un
+  código de kiosko repetido devuelve 500 en vez de 409 (ambos vienen del backend Express); la columna `firebase_uid`
+  se puede borrar después del corte.
+
+## Historial
+
+### Fase 4 (2026-11-25 y 2026-12-01)
 
 **Decisión del usuario:** el refresh token se guarda en **sessionStorage** (sobrevive a recargar la pestaña y se borra
 al cerrarla). El access token queda solo en memoria. Se puede pasar a cookie httpOnly en la Fase 6, cuando se decida
@@ -176,17 +240,20 @@ administración, auditoría y registros manuales. Todo debe poder correr en plan
 
 | Tema | Decisión |
 |---|---|
-| Estructura | Monolito modular en `apps/api`, junto a `apps/web`. `functions/` se elimina en la Fase 6. |
+| Estructura | Monolito modular en `apps/api`, junto a `apps/web`. `functions/` se eliminó en la Fase 6. |
 | Versión de Nest | **Nest 11 (CJS) + TypeScript 5.9 + Jest.** Nest 12 es solo ESM y `ts-jest` aún no soporta TypeScript 7. Subir a Nest 12 queda como tarea posterior. |
 | Acceso a datos | SQL con `pg` detrás de un `DatabaseService`. Un ORM se evalúa después, no ahora. |
 | Auth | JWT de acceso corto + refresh token rotativo (hash en BD). Contraseñas con argon2. |
 | Contrato HTTP | Se mantiene el prefijo `/api`, el envelope `{ ok, data, message, requestId }` y los códigos de error. |
-| Correo | API HTTP de un proveedor (p. ej. Resend, plan gratis), **no SMTP**: Render puede bloquear los puertos SMTP en el plan gratis. |
-| Hosting backend | Render (web service gratis). |
+| Correo | Opcional: el primer ingreso no usa correo. Si se configura, API HTTP de Resend (no SMTP). |
+| Hosting backend | **Vercel**, como función serverless (`api/index.mjs`), igual que el backend Express en main (decisión del equipo, 2026-11-26). Render queda descartado. |
 | Base de datos | Neon (plan gratis), con la cadena `-pooler`. |
-| Hosting frontend | A decidir en la Fase 6: Static Site de Render o Firebase Hosting solo para el frontend. |
+| Hosting frontend | **Vercel** (sitio estático), mismo dominio que la API: `/api` sin CORS entre orígenes. |
 
 ## Restricciones del plan gratis
+
+> Esta sección se escribió pensando en Render. Con Vercel no hay "sueño" del servidor ni hace falta un ping; lo de
+> Neon (suspensión a los 5 min, 100 CU-horas al mes) sigue valiendo.
 
 - **Render:** 750 h/mes por workspace (alcanza para una instancia 24/7), se duerme tras 15 min sin tráfico
   y tarda entre 1 y 2 min en despertar.
@@ -197,6 +264,8 @@ administración, auditoría y registros manuales. Todo debe poder correr en plan
 - Un ping externo gratuito (UptimeRobot, cron-job.org) cada 10-14 min mantiene Render despierto.
 
 ## Fases
+
+Estado al 2026-12-01: fases 0 a 6 hechas, 7 en curso (ver "Pendiente" arriba).
 
 ### Fase 0 - Base y red de seguridad
 - [x] Plan documentado.
