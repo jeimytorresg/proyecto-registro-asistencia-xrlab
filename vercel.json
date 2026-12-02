@@ -10,6 +10,12 @@
       "includeFiles": "apps/api/node_modules/argon2/prebuilds/linux-x64/**"
     }
   },
+  "crons": [
+    {
+      "path": "/api/jobs/daily",
+      "schedule": "0 6 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

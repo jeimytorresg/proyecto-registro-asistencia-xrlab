@@ -9,6 +9,15 @@
       </p>
 
       <nav class="topbar-nav" aria-label="Sesión">
+        <a class="notif-link" [routerLink]="notificationsLink()">
+          Avisos
+          @if (unread() > 0) {
+            <span class="count-badge"
+              >{{ unread() > 99 ? '99+' : unread()
+              }}<span class="visually-hidden"> sin leer</span></span
+            >
+          }
+        </a>
         @if (canManage()) {
           <a routerLink="/admin/dashboard">Volver al panel</a>
         }

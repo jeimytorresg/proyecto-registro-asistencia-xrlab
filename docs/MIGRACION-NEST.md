@@ -6,12 +6,13 @@ acceso a Firebase, Neon y Vercel: ver "Para pasar a producción".
 
 ## Para pasar a producción (pasos del equipo, en este orden)
 
-La base de Neon es la misma que usa hoy el backend Express desplegado. Las migraciones 0004 a 0007 solo **agregan**
+La base de Neon es la misma que usa hoy el backend Express desplegado. Las migraciones 0004 a 0009 solo **agregan**
 columnas y tablas, así que se pueden correr antes del corte sin romper nada.
 
 1. **Migraciones en Neon** (cadena `-pooler`). Antes, `npm run database:install`. Después:
    `DATABASE_URL=<neon> npm run database:migrate:auth`, luego `database:migrate:first-access`,
-   `database:migrate:firebase-hash` y `database:migrate:auth-attempts`.
+   `database:migrate:firebase-hash` y `database:migrate:auth-attempts`. Si se despliega también la rama
+   `feat/horarios-y-avances`: `database:migrate:device-errors` (0008) y `database:migrate:notifications` (0009).
 2. **Variables de entorno en Vercel** (Production). Generar los secretos con
    `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`:
    - `NODE_ENV=production`, `DATABASE_URL` (Neon `-pooler`), `PG_POOL_MAX=2`.
@@ -19,7 +20,15 @@ columnas y tablas, así que se pueden correr antes del corte sin romper nada.
    - `JWT_ACCESS_SECRET` y `QR_SIGNING_KEY` (mínimo 32 caracteres cada uno, distintos).
    - `FIREBASE_HASH_SIGNER_KEY`, `FIREBASE_HASH_SALT_SEPARATOR`, `FIREBASE_HASH_ROUNDS`, `FIREBASE_HASH_MEM_COST`:
      Firebase console → Authentication → Users → menú ⋮ → *Password hash parameters*.
-   - `RESEND_API_KEY` y `MAIL_FROM` son opcionales (el primer ingreso no usa correo).
+   - `RESEND_API_KEY` y `MAIL_FROM` son opcionales (el primer ingreso no usa correo). Para los avisos por correo de
+     `feat/horarios-y-avances` sí hacen falta, con `MAIL_FROM` en un dominio verificado en Resend: con
+     `onboarding@resend.dev` Resend solo entrega al correo dueño de la cuenta. Sin `RESEND_API_KEY` los correos
+     quedan como `SKIPPED` y no se reenvían al configurarla después; los avisos del panel funcionan igual.
+   - `CRON_SECRET` (mínimo 32 caracteres, se genera igual que los otros secretos): Vercel Cron lo manda al llamar a
+     `/api/jobs/daily` todos los días a las 06:00 UTC (`vercel.json`). Sin él, el job responde 503 y no corre.
+     `MAIL_DAILY_LIMIT` (por defecto 90) es el tope de correos por día; lo que pase queda en cola para el día siguiente.
+     Para probarlo sin esperar al cron: `POST /api/admin/jobs/daily` con sesión de admin, y ver el resultado en
+     `GET /api/admin/jobs/last-runs`.
    - Quitar `FIREBASE_SERVICE_ACCOUNT_KEY` y cualquier otra variable de Firebase.
 3. **Exportar e importar usuarios** justo antes de desplegar (así nadie alcanza a cambiar su contraseña en medio):
    - `firebase auth:export firebase-users.json --format=json --project xrlab-asistencia-2f3e3`
@@ -39,7 +48,8 @@ estaba en el export) se resuelve desde el panel con **Restablecer acceso**: la p
 
 1. Docker Desktop abierto y `npm run db:up`. Con la base local que ya existe, aplicar solo las migraciones nuevas:
    `DATABASE_URL=postgresql://xrlab:xrlab_dev@127.0.0.1:5433/xrlab npm run database:migrate:first-access`, luego
-   `database:migrate:firebase-hash` y `database:migrate:auth-attempts` (con la misma variable).
+   `database:migrate:firebase-hash`, `database:migrate:auth-attempts`, `database:migrate:device-errors` y
+   `database:migrate:notifications` (con la misma variable).
    Base nueva: `npm run database:install`, `database:migrate:all`, `database:seed`, `database:seed:users` y
    `database:seed:passwords`, todos con esa `DATABASE_URL`.
 2. Cerrar cualquier API o frontend que haya quedado abierto de antes (puertos 3000 y 4300).

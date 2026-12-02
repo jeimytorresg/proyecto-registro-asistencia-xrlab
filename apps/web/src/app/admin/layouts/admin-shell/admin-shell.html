@@ -10,13 +10,21 @@
         <a [routerLink]="item.path" routerLinkActive="active" ariaCurrentWhenActive="page">
           <app-icon [icon]="item.icon" [size]="24" />
           {{ item.label }}
+          @if (item.path === notificationsPath && unread() > 0) {
+            <span class="count-badge"
+              >{{ unread() > 99 ? '99+' : unread()
+              }}<span class="visually-hidden"> sin leer</span></span
+            >
+          }
         </a>
       }
     </nav>
 
     <div class="foot">
       <a routerLink="/kiosk"><app-icon [icon]="icons.qr" [size]="24" /> Abrir kiosko</a>
-      <button type="button" (click)="logout()"><app-icon [icon]="icons.logout" [size]="24" /> Salir</button>
+      <button type="button" (click)="logout()">
+        <app-icon [icon]="icons.logout" [size]="24" /> Salir
+      </button>
     </div>
 
     <app-rings class="rings" />
@@ -31,9 +39,20 @@
       <a [routerLink]="item.path" routerLinkActive="active" ariaCurrentWhenActive="page">
         <app-icon [icon]="item.icon" [size]="22" />
         <span>{{ item.label }}</span>
+        @if (item.path === notificationsPath && unread() > 0) {
+          <span class="count-badge"
+            >{{ unread() > 99 ? '99+' : unread()
+            }}<span class="visually-hidden"> sin leer</span></span
+          >
+        }
       </a>
     }
-    <button type="button" [attr.aria-expanded]="moreOpen()" aria-controls="mas-menu" (click)="moreOpen.set(true)">
+    <button
+      type="button"
+      [attr.aria-expanded]="moreOpen()"
+      aria-controls="mas-menu"
+      (click)="moreOpen.set(true)"
+    >
       <app-icon [icon]="icons.more" [size]="22" />
       <span>Más</span>
     </button>
@@ -68,7 +87,9 @@
           </a>
         }
         <a routerLink="/kiosk"><app-icon [icon]="icons.qr" [size]="22" /> Abrir kiosko</a>
-        <button type="button" (click)="logout()"><app-icon [icon]="icons.logout" [size]="22" /> Salir</button>
+        <button type="button" (click)="logout()">
+          <app-icon [icon]="icons.logout" [size]="22" /> Salir
+        </button>
       </nav>
     </div>
   }

@@ -65,6 +65,10 @@
   }
 }
 
+.notif-link .count-badge {
+  margin-left: var(--s-2);
+}
+
 .main-content:focus {
   outline: none;
 }

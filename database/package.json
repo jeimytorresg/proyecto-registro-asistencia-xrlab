@@ -17,6 +17,7 @@
     "migrate:firebase-hash": "node scripts/run-sql.mjs migrations/0006_firebase_legacy_hash.sql",
     "migrate:auth-attempts": "node scripts/run-sql.mjs migrations/0007_auth_attempts.sql",
     "migrate:device-errors": "node scripts/run-sql.mjs migrations/0008_client_device_errors.sql",
+    "migrate:notifications": "node scripts/run-sql.mjs migrations/0009_notifications_outbox_jobs.sql",
     "reset:pc4": "node scripts/run-sql.mjs seeds/0005_reset_pc4_dev.sql"
   },
   "dependencies": {

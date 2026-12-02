@@ -2,6 +2,7 @@ import { A11yModule } from '@angular/cdk/a11y';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import {
+  Bell,
   CalendarRange,
   CameraOff,
   ClipboardList,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-angular';
 import { filter } from 'rxjs';
 import { AuthService } from '../../../core/services/auth.service';
+import { NotificationsService } from '../../../core/services/notifications.service';
 import { fmt } from '../../../shared/format';
 import { Icon, Rings } from '../../../shared/ui';
 
@@ -29,8 +31,11 @@ interface NavItem {
   adminOnly?: boolean;
 }
 
+export const NOTIFICATIONS_PATH = '/admin/notifications';
+
 const NAV: NavItem[] = [
   { path: '/admin/dashboard', label: 'Resumen', icon: LayoutDashboard },
+  { path: NOTIFICATIONS_PATH, label: 'Avisos', icon: Bell },
   { path: '/admin/attendance', label: 'Registros', icon: ClipboardList },
   { path: '/admin/students', label: 'Estudiantes', icon: GraduationCap },
   { path: '/admin/manual-records', label: 'Registro manual', icon: PenLine },
@@ -42,7 +47,12 @@ const NAV: NavItem[] = [
 ];
 
 /** En móvil la barra inferior muestra solo estos accesos; el resto va en "Más". */
-const QUICK_PATHS = ['/admin/dashboard', '/admin/attendance', '/admin/students'];
+const QUICK_PATHS = [
+  '/admin/dashboard',
+  NOTIFICATIONS_PATH,
+  '/admin/attendance',
+  '/admin/students',
+];
 
 @Component({
   selector: 'app-admin-shell',
@@ -54,6 +64,8 @@ const QUICK_PATHS = ['/admin/dashboard', '/admin/attendance', '/admin/students']
 export class AdminShell {
   private readonly router = inject(Router);
   readonly auth = inject(AuthService);
+  readonly unread = inject(NotificationsService).unread;
+  readonly notificationsPath = NOTIFICATIONS_PATH;
 
   readonly icons = { qr: QrCode, logout: LogOut, more: Ellipsis, close: X };
   readonly moreOpen = signal(false);
@@ -64,9 +76,15 @@ export class AdminShell {
   });
   readonly roleLabel = computed(() => fmt.role(this.auth.role()));
 
-  readonly items = computed(() => NAV.filter((item) => !item.adminOnly || this.auth.role() === 'ADMIN'));
-  readonly quickItems = computed(() => this.items().filter((item) => QUICK_PATHS.includes(item.path)));
-  readonly moreItems = computed(() => this.items().filter((item) => !QUICK_PATHS.includes(item.path)));
+  readonly items = computed(() =>
+    NAV.filter((item) => !item.adminOnly || this.auth.role() === 'ADMIN'),
+  );
+  readonly quickItems = computed(() =>
+    this.items().filter((item) => QUICK_PATHS.includes(item.path)),
+  );
+  readonly moreItems = computed(() =>
+    this.items().filter((item) => !QUICK_PATHS.includes(item.path)),
+  );
 
   constructor() {
     // Al navegar, la hoja "Más" se cierra.

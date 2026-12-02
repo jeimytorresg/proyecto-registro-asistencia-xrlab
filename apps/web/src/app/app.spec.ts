@@ -4,6 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { App } from './app';
 import type { AuthSession, UserRole } from './core/models/auth.models';
 import { AuthService } from './core/services/auth.service';
+import { NotificationsService } from './core/services/notifications.service';
 
 @Component({ template: 'pantalla' })
 class ScreenStub {}
@@ -29,6 +30,7 @@ function sessionFor(role: UserRole): AuthSession {
 describe('App', () => {
   const session = signal<AuthSession | null>(null);
   const logout = vi.fn().mockResolvedValue(undefined);
+  const unread = signal(0);
 
   async function renderAt(url: string): Promise<HTMLElement> {
     const fixture = TestBed.createComponent(App);
@@ -44,6 +46,7 @@ describe('App', () => {
 
   beforeEach(async () => {
     session.set(null);
+    unread.set(0);
     logout.mockClear();
 
     await TestBed.configureTestingModule({
@@ -58,6 +61,7 @@ describe('App', () => {
           provide: AuthService,
           useValue: { session, role: computed(() => session()?.role ?? null), logout },
         },
+        { provide: NotificationsService, useValue: { unread } },
       ],
     }).compileComponents();
   });
@@ -74,14 +78,28 @@ describe('App', () => {
 
     expect(root.querySelector('.who strong')?.textContent).toContain('Ada Lovelace');
     expect(root.querySelector('.who span')?.textContent).toContain('Estudiante');
-    expect(navLinks(root)).toEqual([]);
+    expect(navLinks(root)).toEqual(['Avisos']);
+    expect(root.querySelector<HTMLAnchorElement>('.notif-link')?.getAttribute('href')).toBe(
+      '/notifications',
+    );
+  });
+
+  it('muestra cuántos avisos hay sin leer', async () => {
+    session.set(sessionFor('STUDENT'));
+    unread.set(120);
+    const root = await renderAt('/student');
+
+    expect(root.querySelector('.notif-link .count-badge')?.textContent).toContain('99+');
   });
 
   it('a un docente en el kiosko le ofrece volver al panel', async () => {
     session.set(sessionFor('TEACHER'));
     const root = await renderAt('/kiosk');
 
-    expect(navLinks(root)).toEqual(['Volver al panel']);
+    expect(navLinks(root)).toEqual(['Avisos', 'Volver al panel']);
+    expect(root.querySelector<HTMLAnchorElement>('.notif-link')?.getAttribute('href')).toBe(
+      '/admin/notifications',
+    );
   });
 
   it('el botón Salir cierra la sesión', async () => {

@@ -23,6 +23,13 @@ export const routes: Routes = [
       import('./student/pages/student-home/student-home').then((m) => m.StudentHome),
   },
   {
+    path: 'notifications',
+    title: 'Avisos',
+    canActivate: [roleGuard(['STUDENT', 'ADMIN', 'TEACHER'])],
+    loadComponent: () =>
+      import('./core/pages/notifications-page/notifications-page').then((m) => m.NotificationsPage),
+  },
+  {
     path: 'kiosk',
     title: 'Kiosko',
     canActivate: [roleGuard(['ADMIN', 'TEACHER'])],
@@ -38,27 +45,34 @@ export const routes: Routes = [
       {
         path: 'dashboard',
         title: 'Resumen operativo',
-        loadComponent: () => import('./admin/pages/admin-dashboard/admin-dashboard').then((m) => m.AdminDashboard),
+        loadComponent: () =>
+          import('./admin/pages/admin-dashboard/admin-dashboard').then((m) => m.AdminDashboard),
       },
       {
         path: 'attendance',
         title: 'Registros de asistencia',
-        loadComponent: () => import('./admin/pages/admin-attendance/admin-attendance').then((m) => m.AdminAttendance),
+        loadComponent: () =>
+          import('./admin/pages/admin-attendance/admin-attendance').then((m) => m.AdminAttendance),
       },
       {
         path: 'students',
         title: 'Estudiantes',
-        loadComponent: () => import('./admin/pages/admin-students/admin-students').then((m) => m.AdminStudents),
+        loadComponent: () =>
+          import('./admin/pages/admin-students/admin-students').then((m) => m.AdminStudents),
       },
       {
         path: 'manual-records',
         title: 'Registro manual',
-        loadComponent: () => import('./admin/pages/admin-manual-records/admin-manual-records').then((m) => m.AdminManualRecords),
+        loadComponent: () =>
+          import('./admin/pages/admin-manual-records/admin-manual-records').then(
+            (m) => m.AdminManualRecords,
+          ),
       },
       {
         path: 'audit',
         title: 'Bitácora de acciones',
-        loadComponent: () => import('./admin/pages/admin-audit/admin-audit').then((m) => m.AdminAudit),
+        loadComponent: () =>
+          import('./admin/pages/admin-audit/admin-audit').then((m) => m.AdminAudit),
       },
       {
         path: 'teachers',
@@ -86,7 +100,17 @@ export const routes: Routes = [
         title: 'Errores de cámara',
         canActivate: [roleGuard(['ADMIN'])],
         loadComponent: () =>
-          import('./admin/pages/admin-device-errors/admin-device-errors').then((m) => m.AdminDeviceErrors),
+          import('./admin/pages/admin-device-errors/admin-device-errors').then(
+            (m) => m.AdminDeviceErrors,
+          ),
+      },
+      {
+        path: 'notifications',
+        title: 'Avisos',
+        loadComponent: () =>
+          import('./core/pages/notifications-page/notifications-page').then(
+            (m) => m.NotificationsPage,
+          ),
       },
     ],
   },

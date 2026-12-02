@@ -85,6 +85,23 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...BASE_ENV, FIREBASE_HASH_MEM_COST: '20' })).toThrow(/FIREBASE_HASH_MEM_COST/);
   });
 
+  it('deja el job diario apagado sin CRON_SECRET y pone un tope de correos por defecto', () => {
+    const env = validateEnv(BASE_ENV);
+
+    expect(env.CRON_SECRET).toBeUndefined();
+    expect(env.MAIL_DAILY_LIMIT).toBe(90);
+  });
+
+  it('exige un CRON_SECRET de al menos 32 caracteres', () => {
+    expect(() => validateEnv({ ...BASE_ENV, CRON_SECRET: 'corto' })).toThrow(/CRON_SECRET/);
+    expect(validateEnv({ ...BASE_ENV, CRON_SECRET: 'c'.repeat(32) }).CRON_SECRET).toBe('c'.repeat(32));
+  });
+
+  it('valida MAIL_DAILY_LIMIT', () => {
+    expect(validateEnv({ ...BASE_ENV, MAIL_DAILY_LIMIT: '250' }).MAIL_DAILY_LIMIT).toBe(250);
+    expect(() => validateEnv({ ...BASE_ENV, MAIL_DAILY_LIMIT: '0' })).toThrow(/MAIL_DAILY_LIMIT/);
+  });
+
   it('rechaza un NODE_ENV desconocido', () => {
     expect(() => validateEnv({ ...BASE_ENV, NODE_ENV: 'staging-x' })).toThrow(/NODE_ENV/);
   });
