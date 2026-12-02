@@ -15,9 +15,23 @@ const CONFIG_VALUES: Record<string, unknown> = {
   REFRESH_TTL_DAYS: 30,
   AUTH_TOKEN_TTL_HOURS: 48,
   APP_BASE_URL: 'https://app.test/',
+  // Parámetros del vector de prueba publicado en github.com/firebase/scrypt.
+  FIREBASE_HASH_SIGNER_KEY: 'jxspr8Ki0RYycVU8zykbdLGjFQ3McFUH0uiiTvC8pVMXAn210wjLNmdZJzxUECKbm0QsEmYUSDzZvpjeJ9WmXA==',
+  FIREBASE_HASH_SALT_SEPARATOR: 'Bw==',
+  FIREBASE_HASH_ROUNDS: 8,
+  FIREBASE_HASH_MEM_COST: 14,
 };
 
-const config = { get: (key: string) => CONFIG_VALUES[key] } as unknown as ConfigService<Env, true>;
+const FIREBASE_VECTOR = {
+  password: 'user1password',
+  salt: '42xEC+ixf3L2lw==',
+  hash: 'lSrfV15cpx95/sZS2W9c9Kp6i/LVgQNDNC/qzrCnh1SAyZvqmZqAjTdn3aoItz+VHjoZilo78198JAdRuid5lQ==',
+};
+
+const buildConfig = (values: Record<string, unknown>): ConfigService<Env, true> =>
+  ({ get: (key: string) => values[key] }) as unknown as ConfigService<Env, true>;
+
+const config = buildConfig(CONFIG_VALUES);
 
 function buildUser(overrides: Partial<UserWithCredentials> = {}): UserWithCredentials {
   return {
@@ -31,12 +45,13 @@ function buildUser(overrides: Partial<UserWithCredentials> = {}): UserWithCreden
     lastLoginAt: null,
     passwordHash: null,
     sessionsRevokedAt: null,
+    legacyPassword: null,
     ...overrides,
   };
 }
 
 describe('AuthService', () => {
-  let users: jest.Mocked<Pick<UsersRepository, 'findByEmail' | 'findById' | 'setPasswordHash' | 'markSessionsRevoked' | 'touchLastLogin'>>;
+  let users: jest.Mocked<Pick<UsersRepository, 'findByEmail' | 'findById' | 'setPasswordHash' | 'markSessionsRevoked' | 'upgradeLegacyPassword' | 'touchLastLogin'>>;
   let tokensRepo: jest.Mocked<
     Pick<
       AuthTokensRepository,
@@ -66,6 +81,7 @@ describe('AuthService', () => {
       findById: jest.fn(),
       setPasswordHash: jest.fn().mockResolvedValue(undefined),
       markSessionsRevoked: jest.fn().mockResolvedValue(undefined),
+      upgradeLegacyPassword: jest.fn().mockResolvedValue(undefined),
       touchLastLogin: jest.fn().mockResolvedValue(undefined),
     };
     tokensRepo = {
@@ -85,15 +101,19 @@ describe('AuthService', () => {
     } as unknown as JwtService;
     tokenService = new TokenService(jwt, config);
 
-    service = new AuthService(
+    service = buildService(CONFIG_VALUES);
+  });
+
+  function buildService(values: Record<string, unknown>): AuthService {
+    return new AuthService(
       users as unknown as UsersRepository,
       tokensRepo as unknown as AuthTokensRepository,
       passwords,
       tokenService,
       mail as unknown as MailService,
-      config,
+      buildConfig(values),
     );
-  });
+  }
 
   describe('login', () => {
     it('devuelve tokens y perfil sin hash cuando las credenciales son correctas', async () => {
@@ -130,6 +150,40 @@ describe('AuthService', () => {
         code: 'AUTH_INVALID_CREDENTIALS',
       });
       expect(tokensRepo.createRefreshToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('login con contraseña migrada de Firebase', () => {
+    const migrated = (): UserWithCredentials =>
+      buildUser({ passwordHash: null, legacyPassword: { hash: FIREBASE_VECTOR.hash, salt: FIREBASE_VECTOR.salt } });
+
+    it('acepta la contraseña de Firebase y la reemplaza por argon2id', async () => {
+      users.findByEmail.mockResolvedValue(migrated());
+
+      await expect(service.login('ana@xrlab.test', FIREBASE_VECTOR.password)).resolves.toHaveProperty('accessToken');
+
+      const [userId, newHash] = users.upgradeLegacyPassword.mock.calls[0] ?? [];
+      expect(userId).toBe('user-1');
+      expect(newHash).toMatch(/^\$argon2id\$/);
+    });
+
+    it('rechaza una contraseña incorrecta sin tocar el hash migrado', async () => {
+      users.findByEmail.mockResolvedValue(migrated());
+
+      await expect(service.login('ana@xrlab.test', 'otra-contraseña-1')).rejects.toMatchObject({
+        code: 'AUTH_INVALID_CREDENTIALS',
+      });
+      expect(users.upgradeLegacyPassword).not.toHaveBeenCalled();
+    });
+
+    it('sin los parámetros de hash de Firebase no deja entrar a cuentas migradas', async () => {
+      const withoutFirebase = buildService({ ...CONFIG_VALUES, FIREBASE_HASH_SIGNER_KEY: undefined });
+      users.findByEmail.mockResolvedValue(migrated());
+
+      await expect(withoutFirebase.login('ana@xrlab.test', FIREBASE_VECTOR.password)).rejects.toMatchObject({
+        code: 'AUTH_INVALID_CREDENTIALS',
+      });
+      expect(users.upgradeLegacyPassword).not.toHaveBeenCalled();
     });
   });
 

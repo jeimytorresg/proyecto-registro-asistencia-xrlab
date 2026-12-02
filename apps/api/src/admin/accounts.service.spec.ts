@@ -37,6 +37,7 @@ describe('AccountsService', () => {
       });
 
       expect(calls()[0]?.[0]).toContain('for update');
+      expect(calls()[0]?.[0]).toContain('legacy_password_hash is not null');
       expect(calls()[1]).toEqual([expect.stringContaining('first_access_enabled = true'), ['p-1']]);
     });
 
@@ -83,6 +84,7 @@ describe('AccountsService', () => {
       expect(executed[0]).toEqual([expect.stringContaining('from students'), ['rec-1']]);
       const reset = executed.find(([sql]) => sql.includes('update users_profiles'));
       expect(reset?.[0]).toContain('password_hash = null');
+      expect(reset?.[0]).toContain('legacy_password_hash = null');
       expect(reset?.[0]).toContain('first_access_enabled = true');
       expect(reset?.[0]).toContain('sessions_revoked_at');
       expect(reset?.[1]).toEqual(['p-1']);

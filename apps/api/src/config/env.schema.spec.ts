@@ -69,10 +69,20 @@ describe('validateEnv', () => {
     expect(env.CORS_ORIGINS).toEqual(['https://xrlab.example.com']);
   });
 
-  it('exige RESEND_API_KEY en producción', () => {
-    expect(() =>
-      validateEnv({ ...BASE_ENV, NODE_ENV: 'production', CORS_ORIGINS: 'https://xrlab.example.com' }),
-    ).toThrow(/RESEND_API_KEY/);
+  it('en producción RESEND_API_KEY es opcional: el primer ingreso no usa correo', () => {
+    const env = validateEnv({ ...BASE_ENV, NODE_ENV: 'production', CORS_ORIGINS: 'https://xrlab.example.com' });
+
+    expect(env.RESEND_API_KEY).toBeUndefined();
+  });
+
+  it('valida los parámetros de hash de Firebase con los valores por defecto del proyecto', () => {
+    const env = validateEnv(BASE_ENV);
+
+    expect(env.FIREBASE_HASH_SIGNER_KEY).toBeUndefined();
+    expect(env.FIREBASE_HASH_SALT_SEPARATOR).toBe('Bw==');
+    expect(env.FIREBASE_HASH_ROUNDS).toBe(8);
+    expect(env.FIREBASE_HASH_MEM_COST).toBe(14);
+    expect(() => validateEnv({ ...BASE_ENV, FIREBASE_HASH_MEM_COST: '20' })).toThrow(/FIREBASE_HASH_MEM_COST/);
   });
 
   it('rechaza un NODE_ENV desconocido', () => {

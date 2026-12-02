@@ -52,6 +52,7 @@ describe('FirstAccessService', () => {
       const sql = String(db.query.mock.calls[0]?.[0]);
       expect(sql).toContain('first_access_enabled');
       expect(sql).toContain('password_hash is null');
+      expect(sql).toContain('legacy_password_hash is null');
       expect(sql).toContain('student.active');
       expect(sql).toContain('teacher.active');
     });

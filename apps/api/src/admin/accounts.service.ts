@@ -67,6 +67,8 @@ export class AccountsService {
     await client.query(
       `update users_profiles
        set password_hash = null,
+           legacy_password_hash = null,
+           legacy_password_salt = null,
            first_access_enabled = true,
            sessions_revoked_at = date_trunc('second', now()),
            updated_at = now()
@@ -105,7 +107,8 @@ export class AccountsService {
 
   private async lockProfile(client: PoolClient, params: { profileId: string; role: UserRole }): Promise<ProfileRow> {
     const result = await client.query<ProfileRow>(
-      `select email::text as email, role, password_hash is not null as has_password
+      `select email::text as email, role,
+              (password_hash is not null or legacy_password_hash is not null) as has_password
        from users_profiles where id = $1 for update`,
       [params.profileId],
     );

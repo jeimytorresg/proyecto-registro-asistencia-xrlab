@@ -40,3 +40,8 @@ Thumbs.db
 
 .vercel
 .env*
+
+# Export de Firebase Auth (Fase 5): contiene hashes de contraseñas, nunca se versiona.
+firebase-users*.json
+/users.json
+/apps/api/users.json

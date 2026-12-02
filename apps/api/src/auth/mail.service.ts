@@ -22,8 +22,7 @@ export class MailService {
     const apiKey = this.config.get('RESEND_API_KEY', { infer: true });
 
     if (!apiKey) {
-      // Solo ocurre fuera de producción (el entorno lo exige allí). El texto incluye el enlace con el token.
-      this.logger.warn(`RESEND_API_KEY no configurada. Correo para ${message.to}:\n${message.text}`);
+      this.logUnsent(message);
       return;
     }
 
@@ -42,5 +41,18 @@ export class MailService {
     if (!response.ok) {
       throw new Error(`Resend respondió ${response.status} al enviar el correo.`);
     }
+  }
+
+  /**
+   * Sin proveedor configurado no se envía nada. En desarrollo se muestra el correo para poder seguir el enlace;
+   * en producción no, porque el texto lleva un token de un solo uso y los logs de la plataforma no son privados.
+   */
+  private logUnsent(message: MailMessage): void {
+    if (this.config.get('NODE_ENV', { infer: true }) === 'production') {
+      this.logger.warn('Correo no enviado: RESEND_API_KEY no está configurada.');
+      return;
+    }
+
+    this.logger.warn(`RESEND_API_KEY no configurada. Correo para ${message.to}:\n${message.text}`);
   }
 }

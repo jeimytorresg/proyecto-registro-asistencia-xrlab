@@ -13,7 +13,7 @@
     "api:test": "npm --prefix apps/api test",
     "db:up": "docker compose up -d --wait postgres",
     "db:down": "docker compose down",
-    "database:migrate:all": "npm run database:migrate && npm run database:migrate:pc2 && npm run database:migrate:pc4 && npm run database:migrate:auth && npm run database:migrate:first-access",
+    "database:migrate:all": "npm run database:migrate && npm run database:migrate:pc2 && npm run database:migrate:pc4 && npm run database:migrate:auth && npm run database:migrate:first-access && npm run database:migrate:firebase-hash",
     "functions:install": "npm --prefix functions install",
     "functions:build": "npm --prefix functions run build",
     "database:install": "npm --prefix database install",
@@ -34,6 +34,7 @@
     "database:migrate:pc4": "npm --prefix database run migrate:pc4",
     "database:migrate:auth": "npm --prefix database run migrate:auth",
     "database:migrate:first-access": "npm --prefix database run migrate:first-access",
+    "database:migrate:firebase-hash": "npm --prefix database run migrate:firebase-hash",
     "database:reset:pc4": "npm --prefix database run reset:pc4",
     "pc4:verify": "npm --prefix functions run verify:pc4"
   }

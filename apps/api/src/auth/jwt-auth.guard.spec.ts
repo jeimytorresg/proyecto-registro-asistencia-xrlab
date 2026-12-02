@@ -16,6 +16,7 @@ function buildUser(overrides: Partial<UserWithCredentials> = {}): UserWithCreden
     lastLoginAt: null,
     passwordHash: 'secret-hash',
     sessionsRevokedAt: null,
+    legacyPassword: null,
     ...overrides,
   };
 }

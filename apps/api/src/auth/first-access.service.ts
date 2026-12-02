@@ -28,6 +28,7 @@ const ACCESS_PROFILE_QUERY = `
     (
       profile.first_access_enabled
       and profile.password_hash is null
+      and profile.legacy_password_hash is null
       and profile.active
       and coalesce(student.active, true)
       and coalesce(teacher.active, true)

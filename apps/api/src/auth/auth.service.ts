@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiError } from '../common/api-error';
 import type { Env } from '../config/env.schema';
 import { AuthTokensRepository, type AuthTokenPurpose } from './auth-tokens.repository';
+import { type FirebaseHashConfig, verifyFirebaseScrypt } from './firebase-scrypt';
 import { MailService } from './mail.service';
 import { PasswordService } from './password.service';
 import { hashOpaqueToken, TokenService } from './token.service';
@@ -56,11 +57,8 @@ export class AuthService {
   async login(email: string, password: string): Promise<SessionTokens> {
     const user = await this.users.findByEmail(email);
 
-    // Mismo error y mismo costo de CPU para correo inexistente, cuenta inactiva, sin contraseña o contraseña errónea.
-    const valid =
-      user?.active && user.passwordHash
-        ? await this.passwords.verify(user.passwordHash, password)
-        : await this.passwords.verifyDummy(password);
+    // Mismo error y un costo de CPU parecido para correo inexistente, cuenta inactiva, sin contraseña o contraseña errónea.
+    const valid = user?.active ? await this.verifyPassword(user, password) : await this.passwords.verifyDummy(password);
 
     if (!user || !valid) {
       throw INVALID_CREDENTIALS();
@@ -135,6 +133,48 @@ export class AuthService {
     } catch (error) {
       this.logger.error(`No se pudo procesar el restablecimiento: ${describeError(error)}`);
     }
+  }
+
+  /** argon2id si la cuenta ya lo tiene; si no, el hash importado de Firebase, que se reemplaza al acertar. */
+  private async verifyPassword(user: UserWithCredentials, password: string): Promise<boolean> {
+    if (user.passwordHash) {
+      return this.passwords.verify(user.passwordHash, password);
+    }
+
+    const firebase = this.firebaseHashConfig();
+
+    if (!user.legacyPassword || !firebase) {
+      if (user.legacyPassword) {
+        this.logger.warn('Cuenta migrada de Firebase sin FIREBASE_HASH_SIGNER_KEY configurada: no puede iniciar sesión.');
+      }
+
+      return this.passwords.verifyDummy(password);
+    }
+
+    if (!(await verifyFirebaseScrypt(password, user.legacyPassword, firebase))) {
+      return false;
+    }
+
+    await this.users.upgradeLegacyPassword(user.id, await this.passwords.hash(password));
+
+    return true;
+  }
+
+  private firebaseHashConfig(): FirebaseHashConfig | null {
+    const signerKey = this.config.get('FIREBASE_HASH_SIGNER_KEY', { infer: true });
+
+    if (!signerKey) {
+      return null;
+    }
+
+    const saltSeparator: string = this.config.get('FIREBASE_HASH_SALT_SEPARATOR', { infer: true });
+
+    return {
+      signerKey: Buffer.from(signerKey, 'base64'),
+      saltSeparator: Buffer.from(saltSeparator, 'base64'),
+      rounds: this.config.get('FIREBASE_HASH_ROUNDS', { infer: true }),
+      memCost: this.config.get('FIREBASE_HASH_MEM_COST', { infer: true }),
+    };
   }
 
   private async sendAuthLink(user: UserWithCredentials, purpose: AuthTokenPurpose): Promise<void> {

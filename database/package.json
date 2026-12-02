@@ -14,6 +14,7 @@
     "migrate:pc4": "node scripts/run-sql.mjs migrations/0003_pc4_admin_manual_audit.sql",
     "migrate:auth": "node scripts/run-sql.mjs migrations/0004_auth_propio.sql",
     "migrate:first-access": "node scripts/run-sql.mjs migrations/0005_primer_ingreso.sql",
+    "migrate:firebase-hash": "node scripts/run-sql.mjs migrations/0006_firebase_legacy_hash.sql",
     "reset:pc4": "node scripts/run-sql.mjs seeds/0005_reset_pc4_dev.sql"
   },
   "dependencies": {

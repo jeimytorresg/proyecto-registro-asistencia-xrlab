@@ -26,6 +26,13 @@ const envSchema = z
     QR_BATCH_SECONDS: z.coerce.number().int().min(1).default(60),
     QR_ROTATE_SECONDS: z.coerce.number().int().min(1).default(10),
     APP_TIMEZONE: z.string().min(1).default('America/Guayaquil'),
+    // Contraseñas importadas de Firebase Auth (Authentication → Users → ⋮ → Password hash parameters).
+    // Sin FIREBASE_HASH_SIGNER_KEY las cuentas migradas no pueden entrar hasta que el admin restablezca su acceso.
+    FIREBASE_HASH_SIGNER_KEY: z.string().optional(),
+    FIREBASE_HASH_SALT_SEPARATOR: z.string().default('Bw=='),
+    FIREBASE_HASH_ROUNDS: z.coerce.number().int().min(1).max(64).default(8),
+    // Hasta 15: con más, scrypt supera el límite de memoria que se le asigna (64 MB).
+    FIREBASE_HASH_MEM_COST: z.coerce.number().int().min(1).max(15).default(14),
   })
   .transform((raw, ctx) => {
     const configuredOrigins = (raw.CORS_ORIGINS ?? '')
@@ -38,15 +45,6 @@ const envSchema = z
         code: 'custom',
         path: ['CORS_ORIGINS'],
         message: 'CORS_ORIGINS es obligatorio en producción',
-      });
-      return z.NEVER;
-    }
-
-    if (raw.NODE_ENV === 'production' && !raw.RESEND_API_KEY) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['RESEND_API_KEY'],
-        message: 'RESEND_API_KEY es obligatorio en producción',
       });
       return z.NEVER;
     }

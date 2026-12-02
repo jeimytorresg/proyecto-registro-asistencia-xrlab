@@ -10,6 +10,8 @@ module.exports = {
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/main.ts',
+    // Puntos de entrada de herramientas de consola: su lógica vive en módulos con tests (p. ej. firebase-import.plan).
+    '!src/cli/import-firebase-users.ts',
     '!src/**/*.module.ts',
     '!src/**/*.spec.ts',
   ],
