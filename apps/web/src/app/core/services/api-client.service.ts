@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { apiErrorMessage, apiErrorMessageFromBlob } from '../http/api-errors';
+import { apiErrorMessageFromBlob, toApiRequestError } from '../http/api-errors';
 import { apiUrl } from '../http/api-url';
 import type { ApiResponse } from '../models/auth.models';
 
@@ -18,7 +18,7 @@ export class ApiClientService {
     try {
       return await firstValueFrom(this.http.get<ApiResponse<T>>(apiUrl(path)));
     } catch (error) {
-      throw new Error(apiErrorMessage(error, DEFAULT_ERROR));
+      throw toApiRequestError(error, DEFAULT_ERROR);
     }
   }
 
@@ -29,7 +29,7 @@ export class ApiClientService {
     try {
       return await firstValueFrom(this.http.post<ApiResponse<TResponse>>(apiUrl(path), body));
     } catch (error) {
-      throw new Error(apiErrorMessage(error, DEFAULT_ERROR));
+      throw toApiRequestError(error, DEFAULT_ERROR);
     }
   }
 

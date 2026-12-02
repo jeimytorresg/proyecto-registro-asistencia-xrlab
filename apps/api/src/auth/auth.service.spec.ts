@@ -5,7 +5,7 @@ import type { Env } from '../config/env.schema';
 import type { AuthTokensRepository } from './auth-tokens.repository';
 import { AuthService } from './auth.service';
 import type { LoginAttemptsService } from './login-attempts.service';
-import type { MailService } from './mail.service';
+import type { MailService } from '../mail/mail.service';
 import { PasswordService } from './password.service';
 import { hashOpaqueToken, TokenService } from './token.service';
 import type { UsersRepository, UserWithCredentials } from './users.repository';
@@ -95,7 +95,7 @@ describe('AuthService', () => {
       revokeFamily: jest.fn().mockResolvedValue(undefined),
       revokeAllForUser: jest.fn().mockResolvedValue(undefined),
     };
-    mail = { send: jest.fn().mockResolvedValue(undefined) };
+    mail = { send: jest.fn().mockResolvedValue('SENT') };
     attempts = {
       isBlocked: jest.fn().mockResolvedValue(false),
       recordFailure: jest.fn().mockResolvedValue(undefined),

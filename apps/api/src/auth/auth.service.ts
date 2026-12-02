@@ -5,7 +5,7 @@ import type { Env } from '../config/env.schema';
 import { AuthTokensRepository, type AuthTokenPurpose } from './auth-tokens.repository';
 import { type FirebaseHashConfig, verifyFirebaseScrypt } from './firebase-scrypt';
 import { LOGIN_WINDOW_MINUTES, LoginAttemptsService } from './login-attempts.service';
-import { MailService } from './mail.service';
+import { MailService } from '../mail/mail.service';
 import { PasswordService } from './password.service';
 import { hashOpaqueToken, TokenService } from './token.service';
 import { toPublicProfile, UsersRepository, type UserProfile, type UserWithCredentials } from './users.repository';

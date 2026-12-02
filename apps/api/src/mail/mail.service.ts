@@ -5,6 +5,8 @@ import type { Env } from '../config/env.schema';
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const MAIL_TIMEOUT_MS = 10_000;
 
+export type MailSendResult = 'SENT' | 'SKIPPED_NO_PROVIDER';
+
 export interface MailMessage {
   to: string;
   subject: string;
@@ -18,12 +20,17 @@ export class MailService {
 
   constructor(private readonly config: ConfigService<Env, true>) {}
 
-  async send(message: MailMessage): Promise<void> {
+  /** Hay proveedor de correo configurado (sin él, `send` no envía nada). */
+  isConfigured(): boolean {
+    return Boolean(this.config.get('RESEND_API_KEY', { infer: true }));
+  }
+
+  async send(message: MailMessage): Promise<MailSendResult> {
     const apiKey = this.config.get('RESEND_API_KEY', { infer: true });
 
     if (!apiKey) {
       this.logUnsent(message);
-      return;
+      return 'SKIPPED_NO_PROVIDER';
     }
 
     const response = await fetch(RESEND_ENDPOINT, {
@@ -32,7 +39,8 @@ export class MailService {
       body: JSON.stringify({
         from: this.config.get('MAIL_FROM', { infer: true }),
         to: [message.to],
-        subject: message.subject,
+        // El asunto puede llevar nombres escritos por personas: sin saltos de línea.
+        subject: message.subject.replace(/[\r\n]+/g, ' ').trim(),
         text: message.text,
       }),
       signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
@@ -41,6 +49,8 @@ export class MailService {
     if (!response.ok) {
       throw new Error(`Resend respondió ${response.status} al enviar el correo.`);
     }
+
+    return 'SENT';
   }
 
   /**

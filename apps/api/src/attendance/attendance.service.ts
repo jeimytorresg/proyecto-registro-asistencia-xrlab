@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service';
+import { loadActivePeriod, requireTutor } from '../common/academic-context';
 import { ApiError } from '../common/api-error';
 import { DatabaseService } from '../database/database.service';
 import { QrTokenService } from '../qr/qr-token.service';
@@ -73,8 +74,8 @@ export class AttendanceService {
 
         const { kiosk, kioskSession } = await this.loadQrContext(client, qrPayload);
         const student = await this.loadStudent(client, actor.userProfileId);
-        const period = await this.loadActivePeriod(client);
-        const teacherId = await this.loadAssignedTeacher(client, student.id, period);
+        const { id: period } = await loadActivePeriod(client);
+        const { teacherId } = await requireTutor(client, student.id, period);
         const open = await this.findOpenAttendance(client, student.id);
         const usage = { qrPayload, kioskId: kiosk.id, kioskSessionId: kioskSession.id, studentId: student.id };
 
@@ -145,9 +146,9 @@ export class AttendanceService {
 
       const { kiosk, kioskSession } = await this.loadQrContext(client, qrPayload);
       const student = await this.loadStudent(client, actor.userProfileId);
-      const period = await this.loadActivePeriod(client);
+      const { id: period } = await loadActivePeriod(client);
 
-      await this.loadAssignedTeacher(client, student.id, period);
+      await requireTutor(client, student.id, period);
       await this.assertExpiredQrHasRecentExitIntent(client, {
         qrPayload,
         kioskId: kiosk.id,
@@ -257,39 +258,6 @@ export class AttendanceService {
     }
 
     return student;
-  }
-
-  /** Devuelve el id del periodo académico activo. */
-  private async loadActivePeriod(client: PoolClient): Promise<string> {
-    const result = await client.query<{ id: string }>('select id from academic_periods where is_active = true limit 1');
-    const period = result.rows[0];
-
-    if (!period) {
-      throw new ApiError(400, 'ACTIVE_PERIOD_REQUIRED', 'No existe un periodo académico activo.');
-    }
-
-    return period.id;
-  }
-
-  /** Devuelve el id del docente asignado al estudiante en el periodo. */
-  private async loadAssignedTeacher(client: PoolClient, studentId: string, periodId: string): Promise<string> {
-    const result = await client.query<{ teacher_id: string }>(
-      `select teacher_id from teacher_student_assignments
-       where student_id = $1 and academic_period_id = $2 and active = true
-       order by created_at desc limit 1`,
-      [studentId, periodId],
-    );
-    const assignment = result.rows[0];
-
-    if (!assignment) {
-      throw new ApiError(
-        403,
-        'STUDENT_NOT_ASSIGNED',
-        'El estudiante no tiene una asignación docente activa para el periodo actual.',
-      );
-    }
-
-    return assignment.teacher_id;
   }
 
   private async findOpenAttendance(client: PoolClient, studentId: string): Promise<OpenAttendanceRow | undefined> {

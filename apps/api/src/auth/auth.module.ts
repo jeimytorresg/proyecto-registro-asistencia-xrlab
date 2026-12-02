@@ -9,7 +9,7 @@ import { AuthService } from './auth.service';
 import { FirstAccessService } from './first-access.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { LoginAttemptsService } from './login-attempts.service';
-import { MailService } from './mail.service';
+import { MailModule } from '../mail/mail.module';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
 import { UsersRepository } from './users.repository';
@@ -17,6 +17,7 @@ import { UsersRepository } from './users.repository';
 @Module({
   imports: [
     AuditModule,
+    MailModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => ({
@@ -33,7 +34,6 @@ import { UsersRepository } from './users.repository';
     FirstAccessService,
     JwtAuthGuard,
     LoginAttemptsService,
-    MailService,
     PasswordService,
     TokenService,
     UsersRepository,
