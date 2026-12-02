@@ -1,3 +1,6 @@
+> **Cerrada (2026-12-01):** el QR ya se portó en la fase 3 (`apps/api/src/qr`, con tests) y `functions/`
+> se eliminó en la fase 6. Se conserva solo como referencia.
+
 # Junior B — portar la lógica del QR
 
 Lee primero las [reglas comunes](./README.md). Esta tarea porta código **puro** (sin base de datos, sin HTTP)

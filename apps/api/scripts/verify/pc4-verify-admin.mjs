@@ -18,10 +18,8 @@ function loadEnvFile(path) {
 await loadEnvFile(new URL('../.env.local', import.meta.url));
 await loadEnvFile(new URL('../../database/.env', import.meta.url));
 
-const firebaserc = JSON.parse(await readFile(new URL('../../.firebaserc', import.meta.url), 'utf8'));
-const projectId = process.env.FIREBASE_PROJECT_ID ?? process.env.GCLOUD_PROJECT ?? firebaserc.projects?.default;
-const authEmulatorHost = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099';
-const apiBaseUrl = process.env.XRLAB_API_BASE_URL ?? `http://127.0.0.1:5001/${projectId}/us-central1/xrlabApi/api`;
+// API NestJS (local: npm run api:start). Otra URL con XRLAB_API_BASE_URL.
+const apiBaseUrl = process.env.XRLAB_API_BASE_URL ?? 'http://127.0.0.1:3000/api';
 const password = 'Xrlab.Dev.2026!';
 const results = [];
 let failures = 0;
@@ -46,7 +44,7 @@ async function api(method, path, token, body) {
   return { status: response.status, body: await response.arrayBuffer(), headers: response.headers };
 }
 
-console.log('Verificando PC4 con emuladores locales');
+console.log('Verificando PC4 contra la API');
 console.log(`API: ${apiBaseUrl}`);
 
 const adminToken = await signIn('admin@xrlab.test');

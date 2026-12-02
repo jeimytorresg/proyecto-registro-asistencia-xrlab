@@ -4,7 +4,8 @@ Dos tareas independientes, pensadas para que **no se pueda romper nada**: cada u
 nuevos** que ninguna parte de la app usa todavía. Si algo sale mal, se descarta la rama y no pasó nada.
 
 - [Junior A: tests, README y Dockerfile](./JUNIOR-A.md)
-- [Junior B: portar la lógica del QR](./JUNIOR-B.md)
+- ~~[Junior B: portar la lógica del QR](./JUNIOR-B.md)~~ **Cerrada:** el módulo `apps/api/src/qr` ya se portó (con tests)
+  en la fase 3, y `functions/` se eliminó en la fase 6.
 
 ## Reglas (valen para los dos)
 
@@ -17,7 +18,6 @@ nuevos** que ninguna parte de la app usa todavía. Si algo sale mal, se descarta
    - `apps/api/src/config/**`, `apps/api/src/database/**`, `apps/api/src/app.module.ts`, `apps/api/src/app.setup.ts`
    - `database/**` (migraciones y seeds)
    - `apps/api/package.json` y `package-lock.json` (si necesitan una dependencia nueva, preguntar primero)
-   - `functions/**` (es el backend viejo: **solo se lee**, no se modifica)
    - cualquier archivo `.env`
 4. **Antes de abrir el PR**, desde `apps/api` deben pasar los tres comandos:
    ```bash

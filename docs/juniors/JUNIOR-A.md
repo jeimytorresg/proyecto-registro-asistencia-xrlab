@@ -38,6 +38,8 @@ Casos mínimos:
     lanza `ApiError` con `code` `VALIDATION_ERROR` y status 400, y el mensaje menciona el campo con problema.
 - **MailService**
   - Sin `RESEND_API_KEY`: no llama a `fetch` y no lanza error.
+  - Sin `RESEND_API_KEY` y con `NODE_ENV=production`: el aviso del log no incluye el texto del correo (lleva un
+    token de un solo uso) ni el destinatario.
   - Con clave: llama a `fetch` una vez con la URL `https://api.resend.com/emails`, método `POST`, el header
     `Authorization: Bearer <clave>` y un body JSON con `to`, `subject` y `text`.
   - Si `fetch` responde `ok: false` (por ejemplo 500) lanza un error.
@@ -62,7 +64,10 @@ Crear `apps/api/README.md` (archivo nuevo) en español, con estas secciones:
 **Listo cuando:** alguien que no conoce el proyecto puede levantar la API siguiendo solo ese README.
 **No pongas** valores reales de ninguna variable.
 
-## A3. Dockerfile de la API (rama `junior-a/dockerfile`)
+## A3. Dockerfile de la API (rama `junior-a/dockerfile`) — opcional
+
+El despliegue es en Vercel (función serverless, ver `docs/MIGRACION-NEST.md`), así que la imagen no es necesaria para
+producción. Sirve para correr la API en otro hosting o en un contenedor local.
 
 Crear **solo** `apps/api/Dockerfile` y `apps/api/.dockerignore` (archivos nuevos; nada los referencia todavía).
 

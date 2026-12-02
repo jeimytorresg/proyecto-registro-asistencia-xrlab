@@ -1,28 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import { createSignIn } from "./lib/sign-in.mjs";
 
-const firebaserc = JSON.parse(
-  await readFile(new URL('../../.firebaserc', import.meta.url), 'utf8'),
-);
-
-const projectId =
-  process.env.FIREBASE_PROJECT_ID ??
-  process.env.GCLOUD_PROJECT ??
-  firebaserc.projects?.default;
-
-if (!projectId) {
-  throw new Error('No se encontró projectId en .firebaserc');
-}
-
-const authEmulatorHost =
-  process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099';
-
-const authSignInUrl =
-  `http://${authEmulatorHost}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=dev`;
-
-const apiBaseUrl =
-  process.env.XRLAB_API_BASE_URL ??
-  `http://127.0.0.1:5001/${projectId}/us-central1/xrlabApi/api`;
+// API NestJS (local: npm run api:start). Otra URL con XRLAB_API_BASE_URL.
+const apiBaseUrl = process.env.XRLAB_API_BASE_URL ?? 'http://127.0.0.1:3000/api';
 
 const password = 'Xrlab.Dev.2026!';
 
@@ -106,9 +85,7 @@ function assertRole(name, body, expectedRole) {
   );
 }
 
-console.log('Verificando PC1 con emuladores locales');
-console.log(`Project ID: ${projectId}`);
-console.log(`Auth Emulator: ${authEmulatorHost}`);
+console.log('Verificando PC1 contra la API');
 console.log(`API: ${apiBaseUrl}`);
 
 const health = await apiGet('/health');
