@@ -1,26 +1,22 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import type { DemoAccount } from '../../../../environments/app-environment';
+import { environment } from '../../../../environments/environment';
 import type { UserRole } from '../../models/auth.models';
 import { AuthService } from '../../services/auth.service';
 
-interface DemoCredential {
-  label: string;
-  email: string;
-  role: UserRole;
-}
-
 @Component({
   selector: 'app-login-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   template: `
     <section class="placeholder-layout">
       <article class="card hero-card">
         <p class="eyebrow">PC1 · Autenticación y roles</p>
         <h1>Inicio de sesión XRLAB</h1>
         <p class="lead">
-          Acceso con Firebase Authentication, perfil extendido en PostgreSQL y
-          validación de rol en backend antes de entrar a rutas protegidas.
+          Acceso con su cuenta de XRLAB. El backend valida el rol antes de entrar a las rutas
+          protegidas.
         </p>
 
         <form class="form-grid" [formGroup]="form" (ngSubmit)="submit()">
@@ -53,48 +49,44 @@ interface DemoCredential {
           }
 
           @if (auth.state().status === 'authenticated') {
-            <div class="success-box">
-              Sesión validada correctamente.
-            </div>
+            <div class="success-box">Sesión validada correctamente.</div>
           }
 
           <div class="actions">
             <button class="btn" type="submit" [disabled]="isSubmitting()">
               {{ isSubmitting() ? 'Validando...' : 'Ingresar' }}
             </button>
+            <a routerLink="/forgot-password">¿Olvidó su contraseña?</a>
           </div>
         </form>
       </article>
 
-      <aside class="card">
-        <h2>Usuarios de desarrollo</h2>
-        <p class="lead">
-          Estos usuarios existen solo en Firebase Auth Emulator.
-        </p>
+      @if (demoLogin; as demo) {
+        <aside class="card">
+          <h2>Usuarios de desarrollo</h2>
+          <p class="lead">
+            Solo existen en la base de datos local (<code>npm run database:seed:users</code> y
+            <code>database:seed:passwords</code>).
+          </p>
 
-        <div class="demo-credentials">
-          @for (credential of demoCredentials; track credential.email) {
-            <div class="demo-credential">
-              <span>
-                <strong>{{ credential.label }}</strong>
-                <small>{{ credential.email }}</small>
-              </span>
+          <div class="demo-credentials">
+            @for (credential of demo.accounts; track credential.email) {
+              <div class="demo-credential">
+                <span>
+                  <strong>{{ credential.label }}</strong>
+                  <small>{{ credential.email }}</small>
+                </span>
 
-              <button
-                class="link-button"
-                type="button"
-                (click)="useDemoCredential(credential)"
-              >
-                Usar
-              </button>
-            </div>
-          }
-        </div>
+                <button class="link-button" type="button" (click)="useDemoCredential(credential)">
+                  Usar
+                </button>
+              </div>
+            }
+          </div>
 
-        <p class="warning-box" style="margin-top: 1rem;">
-          Clave común: Xrlab.Dev.2026!
-        </p>
-      </aside>
+          <p class="warning-box" style="margin-top: 1rem;">Clave común: {{ demo.password }}</p>
+        </aside>
+      }
     </section>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -109,33 +101,22 @@ export class LoginPage {
   readonly isSubmitting = signal(false);
   readonly error = signal<string | null>(null);
 
-  readonly demoCredentials: DemoCredential[] = [
-    {
-      label: 'Administrador',
-      email: 'admin@xrlab.test',
-      role: 'ADMIN',
-    },
-    {
-      label: 'Docente',
-      email: 'docente@xrlab.test',
-      role: 'TEACHER',
-    },
-    {
-      label: 'Estudiante',
-      email: 'estudiante@xrlab.test',
-      role: 'STUDENT',
-    },
-  ];
+  /** Accesos de la BD local. En producción es `null`: la clave de desarrollo no llega al bundle publicado. */
+  readonly demoLogin = environment.demoLogin;
 
   readonly form = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', [Validators.required]],
   });
 
-  useDemoCredential(credential: DemoCredential): void {
+  useDemoCredential(credential: DemoAccount): void {
+    if (!this.demoLogin) {
+      return;
+    }
+
     this.form.setValue({
       email: credential.email,
-      password: 'Xrlab.Dev.2026!',
+      password: this.demoLogin.password,
     });
 
     this.error.set(null);

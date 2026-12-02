@@ -1,52 +1,59 @@
-import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { getApp, getApps, initializeApp } from 'firebase/app';
-import {
-  connectAuthEmulator,
-  getAuth,
-  onIdTokenChanged,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signOut,
-  type Auth,
-  type User,
-} from 'firebase/auth';
 import { firstValueFrom } from 'rxjs';
-import { environment } from '../../../environments/environment';
-import type { ApiResponse, AuthSession } from '../models/auth.models';
+import { apiErrorMessage, isSessionRejected } from '../http/api-errors';
+import { apiUrl } from '../http/api-url';
+import type {
+  ApiResponse,
+  ApiSuccess,
+  AuthSession,
+  SessionTokens,
+  UserProfile,
+} from '../models/auth.models';
+import { TokenStore } from './token-store.service';
 
 type AuthStatus = 'loading' | 'anonymous' | 'authenticated' | 'error';
 
 interface AuthState {
   status: AuthStatus;
-  user: User | null;
   session: AuthSession | null;
   error: string | null;
 }
 
-@Injectable({
-  providedIn: 'root',
-})
+const ANONYMOUS: AuthState = { status: 'anonymous', session: null, error: null };
+
+/** La sesión no existe o el backend la rechazó: hay que volver a iniciar sesión. */
+export class SessionExpiredError extends Error {
+  constructor(message = 'Debe iniciar sesión para continuar.') {
+    super(message);
+    this.name = 'SessionExpiredError';
+  }
+}
+
+/**
+ * Sesión contra la API de XRLAB: access token corto en memoria y refresh token rotativo en sessionStorage.
+ * El `authInterceptor` pide aquí el token para cada llamada a la API.
+ */
+@Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
-
-  private firebaseAuth: Auth | null = null;
-  private emulatorConfigured = false;
+  private readonly tokens = inject(TokenStore);
 
   private readonly stateSignal = signal<AuthState>({
     status: 'loading',
-    user: null,
     session: null,
     error: null,
   });
 
-  private authReadyResolver: (() => void) | null = null;
+  private restorePromise: Promise<void> | null = null;
 
-  private readonly authReadyPromise = new Promise<void>((resolve) => {
-    this.authReadyResolver = resolve;
-  });
+  /** Renovación en curso. Se comparte para que el refresh token (de un solo uso) no se envíe dos veces. */
+  private renewInFlight: Promise<string> | null = null;
+
+  /** Cambia con cada login y logout; descarta las renovaciones que terminan después. */
+  private generation = 0;
 
   readonly state = this.stateSignal.asReadonly();
 
@@ -58,291 +65,230 @@ export class AuthService {
     () => this.state().status === 'authenticated' && !!this.state().session,
   );
 
-  constructor() {
-    this.initializeAuthListenerSafely();
-  }
+  /** Restaura la sesión guardada al recargar la pestaña. Se ejecuta una sola vez y nunca lanza. */
+  waitUntilReady(): Promise<void> {
+    this.restorePromise ??= this.restore();
 
-  async waitUntilReady(): Promise<void> {
-    await this.authReadyPromise;
+    return this.restorePromise;
   }
 
   async login(email: string, password: string): Promise<AuthSession> {
-    this.stateSignal.set({
-      status: 'loading',
-      user: null,
-      session: null,
-      error: null,
-    });
+    this.generation += 1;
+    const generation = this.generation;
+    this.stateSignal.set({ status: 'loading', session: null, error: null });
+
+    let issued: SessionTokens;
 
     try {
-      const auth = this.getFirebaseAuth();
-
-      const credentials = await signInWithEmailAndPassword(
-        auth,
-        email.trim(),
-        password,
-      );
-
-      const session = await this.fetchSession(credentials.user, true);
-
-      this.stateSignal.set({
-        status: 'authenticated',
-        user: credentials.user,
-        session,
-        error: null,
-      });
-
-      return session;
+      issued = (await this.post<SessionTokens>('/auth/login', { email: email.trim(), password }))
+        .data;
     } catch (error) {
-      await this.signOutSilently();
+      if (generation !== this.generation) {
+        // Un logout o un login posterior ya decidió el estado: este error no debe pisarlo.
+        throw new SessionExpiredError();
+      }
 
-      const message = this.mapAuthError(error);
-
-      this.stateSignal.set({
-        status: 'error',
-        user: null,
-        session: null,
-        error: message,
-      });
+      this.tokens.clear();
+      const message = apiErrorMessage(error, 'No se pudo iniciar sesión.');
+      this.stateSignal.set({ status: 'error', session: null, error: message });
 
       throw new Error(message);
     }
+
+    if (generation !== this.generation) {
+      void this.revokeRemotely(issued.refreshToken);
+      throw new SessionExpiredError();
+    }
+
+    return this.acceptSession(issued);
   }
 
+  /** Cierra la sesión local de inmediato; la revocación en el backend no bloquea la navegación. */
   async logout(): Promise<void> {
-    await this.signOutSilently();
+    const refreshToken = this.tokens.refreshToken();
 
-    this.stateSignal.set({
-      status: 'anonymous',
-      user: null,
-      session: null,
-      error: null,
-    });
+    this.generation += 1;
+    this.tokens.clear();
+    this.stateSignal.set(ANONYMOUS);
+
+    if (refreshToken) {
+      void this.revokeRemotely(refreshToken);
+    }
 
     await this.router.navigate(['/login']);
   }
 
-  async refreshSession(forceRefresh = false): Promise<AuthSession | null> {
-    const auth = this.getFirebaseAuth();
-    const user = auth.currentUser;
-
-    if (!user) {
-      this.stateSignal.set({
-        status: 'anonymous',
-        user: null,
-        session: null,
-        error: null,
-      });
+  /** Valida la sesión contra el backend (perfil activo y rol vigente). La usa el guard en cada navegación. */
+  async refreshSession(): Promise<AuthSession | null> {
+    if (!this.tokens.refreshToken()) {
+      this.stateSignal.set(ANONYMOUS);
 
       return null;
     }
 
-    const session = await this.fetchSession(user, forceRefresh);
-
-    this.stateSignal.set({
-      status: 'authenticated',
-      user,
-      session,
-      error: null,
-    });
-
-    return session;
-  }
-
-  async getIdToken(forceRefresh = false): Promise<string> {
-    const auth = this.getFirebaseAuth();
-    const user = auth.currentUser;
-
-    if (!user) {
-      throw new Error('Debe iniciar sesión para obtener un token.');
-    }
-
-    return user.getIdToken(forceRefresh);
-  }
-
-  /** Envía el correo de Firebase para que el usuario defina su contraseña. */
-  async sendInvitationEmail(email: string): Promise<void> {
-    await sendPasswordResetEmail(this.getFirebaseAuth(), email, {
-      url: `${window.location.origin}/login`,
-    });
-  }
-
-  private initializeAuthListenerSafely(): void {
-    try {
-      const auth = this.getFirebaseAuth();
-
-      onIdTokenChanged(auth, (user) => {
-        void this.handleAuthStateChanged(user);
-      });
-    } catch (error) {
-      const message = this.mapAuthError(error);
-
-      this.stateSignal.set({
-        status: 'error',
-        user: null,
-        session: null,
-        error: message,
-      });
-
-      this.resolveAuthReady();
-    }
-  }
-
-  private getFirebaseAuth(): Auth {
-    if (this.firebaseAuth) {
-      return this.firebaseAuth;
-    }
-
-    const app = getApps().length ? getApp() : initializeApp(environment.firebase);
-    const auth = getAuth(app);
-
-    if (environment.useAuthEmulator && !this.emulatorConfigured) {
-      try {
-        connectAuthEmulator(auth, environment.authEmulatorUrl, {
-          disableWarnings: true,
-        });
-      } catch (error) {
-        const code =
-          typeof error === 'object' &&
-          error !== null &&
-          'code' in error &&
-          typeof error.code === 'string'
-            ? error.code
-            : '';
-
-        const message =
-          error instanceof Error
-            ? error.message
-            : '';
-
-        const isAlreadyConfigured =
-          code === 'auth/emulator-config-failed' ||
-          message.includes('emulator') ||
-          message.includes('already');
-
-        if (!isAlreadyConfigured) {
-          throw error;
-        }
-      }
-
-      this.emulatorConfigured = true;
-    }
-
-    this.firebaseAuth = auth;
-
-    return auth;
-  }
-
-  private async handleAuthStateChanged(user: User | null): Promise<void> {
-    try {
-      if (!user) {
-        this.stateSignal.set({
-          status: 'anonymous',
-          user: null,
-          session: null,
-          error: null,
-        });
-
-        return;
-      }
-
-      const session = await this.fetchSession(user, false);
-
-      this.stateSignal.set({
-        status: 'authenticated',
-        user,
-        session,
-        error: null,
-      });
-    } catch (error) {
-      const message = this.mapAuthError(error);
-
-      this.stateSignal.set({
-        status: 'error',
-        user: null,
-        session: null,
-        error: message,
-      });
-    } finally {
-      this.resolveAuthReady();
-    }
-  }
-
-  private async fetchSession(
-    user: User,
-    forceRefresh: boolean,
-  ): Promise<AuthSession> {
-    const idToken = await user.getIdToken(forceRefresh);
-
+    const generation = this.generation;
     const response = await firstValueFrom(
-      this.http.get<ApiResponse<AuthSession>>(
-        `${environment.apiBaseUrl}/auth/session-check`,
-        {
-          headers: new HttpHeaders({
-            Authorization: `Bearer ${idToken}`,
-          }),
-        },
-      ),
+      this.http.get<ApiResponse<AuthSession>>(apiUrl('/auth/session-check')),
     );
+
+    if (generation !== this.generation) {
+      // La sesión cambió (logout o login) mientras se validaba: esta respuesta ya no aplica.
+      return null;
+    }
 
     if (!response.ok) {
       throw new Error(response.error.message);
     }
 
+    this.stateSignal.set({ status: 'authenticated', session: response.data, error: null });
+
     return response.data;
   }
 
-  private async signOutSilently(): Promise<void> {
+  /**
+   * Access token vigente; si venció, lo renueva. `rejected` es el token que el backend acaba de rechazar
+   * con 401: si sigue siendo el actual, se renueva aunque localmente parezca vigente.
+   */
+  async getAccessToken(options: { rejected?: string } = {}): Promise<string> {
+    const current = this.tokens.validAccessToken();
+
+    if (current && current !== options.rejected) {
+      return current;
+    }
+
+    return this.renew();
+  }
+
+  /** Pide el correo de restablecimiento. El backend responde igual exista o no la cuenta. */
+  async forgotPassword(email: string): Promise<string> {
     try {
-      const auth = this.getFirebaseAuth();
+      const response = await this.post<null>('/auth/forgot-password', { email: email.trim() });
 
-      await signOut(auth);
-    } catch {
-      // No interrumpe el flujo de cierre de sesión.
+      return response.message;
+    } catch (error) {
+      throw new Error(apiErrorMessage(error, 'No se pudo solicitar el restablecimiento.'));
     }
   }
 
-  private resolveAuthReady(): void {
-    this.authReadyResolver?.();
-    this.authReadyResolver = null;
+  /** Define la contraseña con el token de un solo uso que llega por correo (invitación o reset). */
+  async setPassword(token: string, password: string): Promise<string> {
+    try {
+      const response = await this.post<null>('/auth/set-password', { token, password });
+
+      return response.message;
+    } catch (error) {
+      throw new Error(apiErrorMessage(error, 'No se pudo actualizar la contraseña.'));
+    }
   }
 
-  private mapAuthError(error: unknown): string {
-    if (error instanceof HttpErrorResponse) {
-      return (
-        error.error?.error?.message ??
-        'No se pudo validar la sesión con el backend.'
-      );
+  private async restore(): Promise<void> {
+    if (!this.tokens.refreshToken()) {
+      this.stateSignal.set(ANONYMOUS);
+
+      return;
     }
 
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      typeof error.code === 'string'
-    ) {
-      switch (error.code) {
-        case 'auth/invalid-api-key':
-          return 'La apiKey de Firebase en environment.development.ts no es válida.';
-        case 'auth/invalid-credential':
-        case 'auth/wrong-password':
-        case 'auth/user-not-found':
-          return 'Correo o contraseña incorrectos.';
-        case 'auth/too-many-requests':
-          return 'Demasiados intentos. Espere un momento y vuelva a intentar.';
-        case 'auth/network-request-failed':
-          return 'No hay conexión con Firebase Auth.';
-        case 'auth/emulator-config-failed':
-          return 'Firebase Auth Emulator ya fue configurado o se configuró demasiado tarde.';
-        default:
-          return `No se pudo iniciar sesión. Código: ${error.code}`;
+    try {
+      await this.renew();
+    } catch (error) {
+      if (!(error instanceof SessionExpiredError)) {
+        this.stateSignal.set({
+          status: 'error',
+          session: null,
+          error: apiErrorMessage(error, 'No se pudo restaurar la sesión.'),
+        });
       }
     }
+  }
 
-    if (error instanceof Error) {
-      return error.message;
+  private renew(): Promise<string> {
+    this.renewInFlight ??= this.requestRenewal().finally(() => {
+      this.renewInFlight = null;
+    });
+
+    return this.renewInFlight;
+  }
+
+  private async requestRenewal(): Promise<string> {
+    const refreshToken = this.tokens.refreshToken();
+
+    if (!refreshToken) {
+      throw new SessionExpiredError();
     }
 
-    return 'No se pudo iniciar sesión.';
+    const generation = this.generation;
+    let issued: SessionTokens;
+
+    try {
+      issued = (await this.post<SessionTokens>('/auth/refresh', { refreshToken })).data;
+    } catch (error) {
+      if (generation !== this.generation) {
+        throw new SessionExpiredError();
+      }
+
+      if (isSessionRejected(error)) {
+        this.handleSessionLost();
+        throw new SessionExpiredError(
+          apiErrorMessage(error, 'La sesión expiró. Inicie sesión de nuevo.'),
+        );
+      }
+
+      // Falla de red o del servidor: se conserva el refresh token para reintentar.
+      throw new Error(apiErrorMessage(error, 'No se pudo renovar la sesión.'));
+    }
+
+    if (generation !== this.generation) {
+      // Hubo un logout o un login mientras tanto: este token nuevo sobra.
+      void this.revokeRemotely(issued.refreshToken);
+      throw new SessionExpiredError();
+    }
+
+    this.acceptSession(issued);
+
+    return issued.accessToken;
   }
+
+  private acceptSession(issued: SessionTokens): AuthSession {
+    const session = toSession(issued.user);
+
+    this.tokens.save(issued);
+    this.stateSignal.set({ status: 'authenticated', session, error: null });
+
+    return session;
+  }
+
+  /** El backend rechazó el refresh token. Si había una sesión abierta, se lleva al login para no dejar la vista rota. */
+  private handleSessionLost(): void {
+    const wasAuthenticated = this.state().status === 'authenticated';
+
+    this.generation += 1;
+    this.tokens.clear();
+    this.stateSignal.set(ANONYMOUS);
+
+    if (wasAuthenticated) {
+      void this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
+    }
+  }
+
+  private async revokeRemotely(refreshToken: string): Promise<void> {
+    try {
+      await this.post<null>('/auth/logout', { refreshToken });
+    } catch {
+      // Mejor esfuerzo: si falla, el token vence solo y la sesión local ya se cerró.
+    }
+  }
+
+  private async post<T>(path: string, body: object): Promise<ApiSuccess<T>> {
+    const response = await firstValueFrom(this.http.post<ApiResponse<T>>(apiUrl(path), body));
+
+    if (!response.ok) {
+      throw new Error(response.error.message);
+    }
+
+    return response;
+  }
+}
+
+function toSession(user: UserProfile): AuthSession {
+  return { uid: user.id, email: user.email, role: user.role, profile: user };
 }

@@ -1,7 +1,88 @@
 # Migración de Firebase Functions a un backend NestJS
 
-Estado: **Fases 0, 1, 2 y 3 hechas** (rama `feat/migracion-nest`; la 3 está commiteada, aún sin push). Siguiente: Fase 4
-(frontend) y Fase 5 (usuarios). Los scripts `pc1` a `pc4` pasan contra la API Nest. Ver "Actualización 2026-11-24 (Fase 3)".
+Estado: **Fases 0, 1, 2 y 3 hechas** (rama `feat/migracion-nest`, commiteadas, aún sin push). **Fase 4 (frontend)
+implementada, revisada y con tests, sin commit**: falta la prueba en el navegador. Ver "Para retomar la Fase 4".
+Después: Fase 5 (usuarios).
+
+## Para retomar la Fase 4 (2026-11-25)
+
+**Decisión del usuario:** el refresh token se guarda en **sessionStorage** (sobrevive a recargar la pestaña y se borra
+al cerrarla). El access token queda solo en memoria. Se puede pasar a cookie httpOnly en la Fase 6, cuando se decida
+el hosting del frontend.
+
+**Hecho (sin commit), en `apps/web/src`:**
+- `app/core/services/token-store.service.ts`: access token en memoria (se da por vencido 30 s antes) y refresh token
+  en sessionStorage con respaldo en memoria.
+- `app/core/services/auth.service.ts` reescrito sin Firebase: login, logout (revoca en la API sin bloquear),
+  `refreshSession()` (session-check, lo usa el guard), `getAccessToken()` con renovación compartida (el refresh token
+  rota y reusarlo revoca la familia), restauración al recargar, `forgotPassword` y `setPassword`. Si el backend rechaza
+  el refresh, borra la sesión y lleva a `/login?returnUrl=...`.
+- `app/core/http/`: `auth.interceptor.ts` (pone el Bearer y reintenta una vez ante un 401), `api-url.ts` y
+  `api-errors.ts`.
+- `api-client.service.ts` sin token manual y con `getBlob()`. La exportación a Excel ya no usa `fetch`.
+- Invitaciones: se quitó `sendInvitationEmail`. Tras guardar, `inviteIfPending()` llama a
+  `POST /admin/{students,teachers}/:id/invitation` (el correo lo envía el backend). Si falla, la página avisa que el
+  registro sí se guardó.
+- Páginas nuevas `/set-password?token=` (destino de los correos de la API) y `/forgot-password`, con enlace desde el
+  login. El login ya no menciona Firebase y muestra las credenciales demo solo fuera de producción.
+- `app.config.ts`: interceptor y `provideAppInitializer` que restaura la sesión sin bloquear el arranque.
+- `environments`: sin la config de Firebase. En desarrollo apunta a `http://127.0.0.1:3000/api`.
+- Tests nuevos: `token-store.service.spec.ts`, `auth.service.spec.ts` y `auth.interceptor.spec.ts`. **37 pasando**
+  (`npx ng test --watch=false --include "src/app/core/**/*.spec.ts"`), corridos antes de los últimos cambios en páginas
+  y config. Helper de tests en `src/testing/memory-storage.ts`.
+- Se corrió `npm ci` en `apps/web` (no tenía `node_modules`).
+
+**Hecho el 2026-12-01:**
+1. `npm uninstall firebase` en `apps/web`: ya no queda en `package.json` ni en el lockfile. En `src` solo queda
+   `firebaseUid` en `auth.models.ts` (y en los specs), porque la API todavía lo devuelve.
+2. `src/app/app.spec.ts` reescrito: usa un `AuthService` falso con `provideRouter([])` y prueba la barra superior
+   (sin sesión, estudiante, admin y el botón Salir).
+3. Suite completa y builds: `ng build` (prod) y `ng build --configuration development` compilan sin errores. El aviso
+   de `qrcode` (CommonJS) ya existía antes.
+4. Revisión con `code-reviewer` y `security-reviewer`: **ambos aprueban, sin hallazgos críticos ni altos.** Corregido:
+   - `login()` y `refreshSession()` comparan el contador de generación: una respuesta que llega después de un logout
+     (o de otro login) ya no revive la sesión, y el token que emitió se revoca.
+   - `roleGuard` distingue una sesión rechazada (va al login) de una falla de red o del servidor: usa la sesión ya
+     validada o muestra `/error?code=NETWORK` con un botón "Reintentar". Antes, cualquier error mandaba al login.
+   - La clave y las cuentas de desarrollo pasaron a `environment.development.ts` (`demoLogin`, tipado en
+     `environments/app-environment.ts`). Verificado: el bundle de producción ya no las contiene.
+   - `/set-password` quita el `?token=` de la URL al abrirse (`replaceUrl`) y `index.html` declara
+     `<meta name="referrer" content="no-referrer">`.
+   - `TokenStore.save()` borra el refresh token anterior del sessionStorage si no puede escribir el nuevo (si no, al
+     recargar se reusaría un token ya rotado y el backend revocaría la familia).
+   - Specs nuevos: `role.guard.spec.ts`, `set-password-page.spec.ts` y `error-page.spec.ts`. **60 tests pasando** en
+     7 archivos.
+5. Smoke test HTTP contra la API local con `Origin: http://127.0.0.1:4300` (10/10): preflight CORS con
+   `Authorization`, login, session-check, refresh rotativo, 401 sin token, rechazo del refresh reusado con revocación de
+   la familia, logout y forgot-password con respuesta uniforme.
+
+**Pendiente, en este orden:**
+6. **Probar en el navegador** contra la API Nest (`npm run db:up`, `npm run api:start`, `npm run web:start`, abrir
+   `http://127.0.0.1:4300`): login, recargar (debe seguir la sesión), logout, kiosko (rotación del QR; para no esperar
+   los 15 min, arrancar la API con `JWT_ACCESS_TTL_S=60`), exportar Excel, guardar estudiante o docente con invitación,
+   reenviar invitación, `/set-password` (sin `RESEND_API_KEY` el enlace sale en el log de la API) y `/forgot-password`.
+   No se pudo hacer el 2026-12-01: la extensión de Chrome no estaba conectada.
+7. Commit propuesto: `feat(web): auth propio contra la API Nest, sin Firebase (fase 4)`. Los diffs de
+   `admin-students.ts`, `admin-teachers.ts` y `app.routes.ts` mezclan el cambio real con reformateo de prettier; si se
+   quiere un historial más limpio, separar el formato en su propio commit.
+
+**Deuda que dejaron las revisiones (no bloquea):**
+- Backend: el refresh rotativo no tiene ventana de gracia. Si la respuesta de un refresh se pierde (red móvil, Render
+  despertando), el cliente reintenta con el token viejo, el backend lo toma como reuso y cierra la sesión. Opción: aceptar
+  el token anterior durante 10-30 s tras rotarlo sin revocar la familia. Decidir antes de desplegar (Fase 6).
+- Backend: `forgot-password` tarda más cuando la cuenta existe (espera el envío del correo), lo que permite enumerar
+  cuentas por tiempo. Opción: no esperar el envío. El rate limit lo frena pero no lo elimina.
+- Frontend, menores: un llamador que se suma a una renovación vieja justo tras un logout + login recibe
+  `SessionExpiredError` (carrera muy estrecha); `handleSessionLost` usa `router.url` completo como `returnUrl`.
+- Faltan specs de `forgot-password-page` y de las páginas de admin; estas aún usan `any` en `edit()` y `clean()`.
+- Hosting (Fase 6): enviar también `Referrer-Policy: no-referrer` como header.
+
+**Para tener en cuenta:**
+- La comprobación `returnUrl.startsWith('//')` de `login-page.ts` ya no está.
+- Si se duplica una pestaña, el navegador copia el sessionStorage: las dos comparten el refresh token. La primera que
+  renueve deja a la otra con un token ya rotado; al usarlo, el backend revoca la familia y se cierran las dos sesiones.
+- `database/package-lock.json` y `functions/package-lock.json` ya estaban modificados antes de esta sesión; no son
+  parte de la Fase 4.
 
 ## Actualización 2026-11-24 (Fase 3)
 
