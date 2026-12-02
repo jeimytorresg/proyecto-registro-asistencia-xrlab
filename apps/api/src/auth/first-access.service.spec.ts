@@ -59,7 +59,8 @@ describe('FirstAccessService', () => {
   });
 
   describe('complete', () => {
-    it('guarda el hash, cierra el primer ingreso y lo audita en la misma transacción', async () => {
+    it('calcula el hash fuera de la transacción y guarda, cierra el primer ingreso y audita bajo bloqueo', async () => {
+      db.query.mockResolvedValue({ rows: [{ ...PROFILE, eligible: true }] });
       client.query.mockResolvedValueOnce({ rows: [{ ...PROFILE, eligible: true }] });
 
       await expect(service.complete('nueva@xrlab.test', 'Clave.Nueva1', 'req-1')).resolves.toEqual({
@@ -68,6 +69,7 @@ describe('FirstAccessService', () => {
 
       expect(String(client.query.mock.calls[0]?.[0])).toContain('for update of profile');
       expect(passwords.hash).toHaveBeenCalledWith('Clave.Nueva1');
+      expect(passwords.hash.mock.invocationCallOrder[0]).toBeLessThan(db.withTransaction.mock.invocationCallOrder[0] ?? 0);
       expect(client.query).toHaveBeenCalledWith(expect.stringContaining('first_access_enabled = false'), [
         'profile-1',
         '$argon2id$hash',
@@ -88,13 +90,23 @@ describe('FirstAccessService', () => {
     it.each([
       ['no habilitada o con contraseña', [{ ...PROFILE, eligible: false }]],
       ['inexistente', []],
-    ])('rechaza una cuenta %s con 409 sin calcular el hash', async (_label, rows) => {
-      client.query.mockResolvedValueOnce({ rows });
+    ])('rechaza una cuenta %s con 409 sin calcular el hash ni abrir la transacción', async (_label, rows) => {
+      db.query.mockResolvedValue({ rows });
 
       await expect(service.complete('x@xrlab.test', 'Clave.Nueva1', 'req-1')).rejects.toMatchObject({
         code: 'FIRST_ACCESS_UNAVAILABLE',
       });
       expect(passwords.hash).not.toHaveBeenCalled();
+      expect(db.withTransaction).not.toHaveBeenCalled();
+    });
+
+    it('si otra petición la completó mientras tanto, la recomprobación bajo bloqueo la rechaza', async () => {
+      db.query.mockResolvedValue({ rows: [{ ...PROFILE, eligible: true }] });
+      client.query.mockResolvedValueOnce({ rows: [{ ...PROFILE, eligible: false }] });
+
+      await expect(service.complete('nueva@xrlab.test', 'Clave.Nueva1', 'req-1')).rejects.toMatchObject({
+        code: 'FIRST_ACCESS_UNAVAILABLE',
+      });
       expect(audit.record).not.toHaveBeenCalled();
     });
   });

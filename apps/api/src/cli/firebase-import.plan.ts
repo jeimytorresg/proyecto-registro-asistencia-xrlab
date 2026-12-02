@@ -4,6 +4,7 @@ import { z } from 'zod';
 export interface FirebaseExportUser {
   localId: string;
   email?: string;
+  emailVerified?: boolean;
   passwordHash?: string;
   salt?: string;
   disabled?: boolean;
@@ -16,6 +17,8 @@ export interface ProfileSnapshot {
   email: string;
   /** Ya tiene contraseña en XRLAB (argon2id o un hash importado antes). */
   hasPassword: boolean;
+  /** El admin habilitó el primer ingreso (alta o "Restablecer acceso"): no se le vuelve a poner el hash viejo. */
+  firstAccessEnabled: boolean;
 }
 
 export type ImportAction =
@@ -25,6 +28,8 @@ export type ImportAction =
 export interface ImportPlan {
   actions: ImportAction[];
   skipped: Array<{ email: string; reason: string }>;
+  /** Cruces por correo (el UID no coincidía): revisarlos antes de aplicar. */
+  matchedByEmail: string[];
   /** Usuarios de Firebase sin perfil en XRLAB: no se importan. */
   withoutProfile: string[];
   /** Perfiles de XRLAB que no aparecen en el export: necesitarán "restablecer acceso" desde el panel. */
@@ -36,6 +41,7 @@ const exportSchema = z.object({
     z.object({
       localId: z.string().min(1),
       email: z.string().optional(),
+      emailVerified: z.boolean().optional(),
       passwordHash: z.string().optional(),
       salt: z.string().optional(),
       disabled: z.boolean().optional(),
@@ -64,6 +70,10 @@ function decide(user: FirebaseExportUser, profile: ProfileSnapshot): Decision {
     return { skip: 'ya tiene contraseña en XRLAB' };
   }
 
+  if (profile.firstAccessEnabled) {
+    return { skip: 'primer ingreso ya habilitado desde el panel' };
+  }
+
   if (user.passwordHash && user.salt) {
     return { kind: 'IMPORT_HASH', profileId: profile.id, email: profile.email, hash: user.passwordHash, salt: user.salt };
   }
@@ -73,17 +83,19 @@ function decide(user: FirebaseExportUser, profile: ProfileSnapshot): Decision {
 }
 
 /**
- * Cruza el export de Firebase con los perfiles de XRLAB: por UID (lo normal) y, si no coincide, por correo.
+ * Cruza el export de Firebase con los perfiles de XRLAB: por UID (lo normal) y, si no coincide, por correo solo si
+ * Firebase lo marcó como verificado (con la API pública cualquiera pudo registrar una cuenta con el correo de otro).
  * No toca cuentas que ya tienen contraseña en XRLAB, así que se puede ejecutar más de una vez.
  */
 export function planFirebaseImport(users: FirebaseExportUser[], profiles: ProfileSnapshot[]): ImportPlan {
   const byUid = new Map(profiles.map((profile) => [profile.firebaseUid, profile]));
   const byEmail = new Map(profiles.map((profile) => [profile.email.toLowerCase(), profile]));
   const matched = new Set<string>();
-  const plan: ImportPlan = { actions: [], skipped: [], withoutProfile: [], profilesNotExported: [] };
+  const plan: ImportPlan = { actions: [], skipped: [], matchedByEmail: [], withoutProfile: [], profilesNotExported: [] };
 
   for (const user of users) {
-    const profile = byUid.get(user.localId) ?? (user.email ? byEmail.get(user.email.toLowerCase()) : undefined);
+    const byVerifiedEmail = user.email && user.emailVerified ? byEmail.get(user.email.toLowerCase()) : undefined;
+    const profile = byUid.get(user.localId) ?? byVerifiedEmail;
 
     if (!profile) {
       plan.withoutProfile.push(user.email ?? user.localId);
@@ -91,6 +103,11 @@ export function planFirebaseImport(users: FirebaseExportUser[], profiles: Profil
     }
 
     matched.add(profile.id);
+
+    if (!byUid.has(user.localId)) {
+      plan.matchedByEmail.push(profile.email);
+    }
+
     const decision = decide(user, profile);
 
     if ('skip' in decision) {

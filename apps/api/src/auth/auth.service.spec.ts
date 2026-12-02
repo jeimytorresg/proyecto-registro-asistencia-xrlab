@@ -4,6 +4,7 @@ import { ApiError } from '../common/api-error';
 import type { Env } from '../config/env.schema';
 import type { AuthTokensRepository } from './auth-tokens.repository';
 import { AuthService } from './auth.service';
+import type { LoginAttemptsService } from './login-attempts.service';
 import type { MailService } from './mail.service';
 import { PasswordService } from './password.service';
 import { hashOpaqueToken, TokenService } from './token.service';
@@ -65,6 +66,7 @@ describe('AuthService', () => {
     >
   >;
   let mail: jest.Mocked<Pick<MailService, 'send'>>;
+  let attempts: jest.Mocked<Pick<LoginAttemptsService, 'isBlocked' | 'recordFailure' | 'clear'>>;
   let passwords: PasswordService;
   let tokenService: TokenService;
   let service: AuthService;
@@ -94,6 +96,11 @@ describe('AuthService', () => {
       revokeAllForUser: jest.fn().mockResolvedValue(undefined),
     };
     mail = { send: jest.fn().mockResolvedValue(undefined) };
+    attempts = {
+      isBlocked: jest.fn().mockResolvedValue(false),
+      recordFailure: jest.fn().mockResolvedValue(undefined),
+      clear: jest.fn().mockResolvedValue(undefined),
+    };
 
     const jwt = {
       signAsync: jest.fn().mockResolvedValue('signed.jwt.token'),
@@ -112,6 +119,7 @@ describe('AuthService', () => {
       tokenService,
       mail as unknown as MailService,
       buildConfig(values),
+      attempts as unknown as LoginAttemptsService,
     );
   }
 
@@ -150,6 +158,35 @@ describe('AuthService', () => {
         code: 'AUTH_INVALID_CREDENTIALS',
       });
       expect(tokensRepo.createRefreshToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('login: intentos fallidos por cuenta', () => {
+    it('con la cuenta bloqueada responde 429 sin verificar la contraseña', async () => {
+      attempts.isBlocked.mockResolvedValue(true);
+      users.findByEmail.mockResolvedValue(buildUser({ passwordHash: storedHash }));
+
+      await expect(service.login('ana@xrlab.test', 'contraseña-correcta-1')).rejects.toMatchObject({
+        code: 'AUTH_TOO_MANY_ATTEMPTS',
+      });
+      expect(users.findByEmail).not.toHaveBeenCalled();
+    });
+
+    it('un fallo suma un intento a esa cuenta, exista o no', async () => {
+      users.findByEmail.mockResolvedValue(null);
+
+      await expect(service.login('nadie@xrlab.test', 'x')).rejects.toMatchObject({ code: 'AUTH_INVALID_CREDENTIALS' });
+      expect(attempts.recordFailure).toHaveBeenCalledWith('nadie@xrlab.test');
+      expect(attempts.clear).not.toHaveBeenCalled();
+    });
+
+    it('un login correcto borra el contador', async () => {
+      users.findByEmail.mockResolvedValue(buildUser({ passwordHash: storedHash }));
+
+      await service.login('ana@xrlab.test', 'contraseña-correcta-1');
+
+      expect(attempts.clear).toHaveBeenCalledWith('ana@xrlab.test');
+      expect(attempts.recordFailure).not.toHaveBeenCalled();
     });
   });
 

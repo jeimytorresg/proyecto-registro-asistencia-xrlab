@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { loginAttemptKey } from '../auth/login-attempts.service';
 import { ApiError } from '../common/api-error';
 import type { UserRole } from '../common/roles';
 
@@ -59,7 +60,8 @@ export class AccountsService {
 
   /**
    * Restablecer acceso: la cuenta queda sin contraseña y con el primer ingreso habilitado. Cierra todas las
-   * sesiones (refresh tokens y access tokens ya emitidos) e invalida los enlaces de correo pendientes.
+   * sesiones (refresh tokens y access tokens ya emitidos), invalida los enlaces de correo pendientes y borra el
+   * bloqueo por intentos fallidos.
    */
   async resetAccess(client: PoolClient, params: { profileId: string; role: UserRole }): Promise<AccessResult> {
     const profile = await this.lockProfile(client, params);
@@ -82,6 +84,8 @@ export class AccountsService {
     await client.query('update auth_tokens set used_at = now() where user_profile_id = $1 and used_at is null', [
       params.profileId,
     ]);
+    // Si la cuenta estaba bloqueada por intentos fallidos, el restablecimiento también la libera.
+    await client.query('delete from auth_attempts where key = $1', [loginAttemptKey(profile.email)]);
 
     return { email: profile.email, firstAccessPending: true };
   }

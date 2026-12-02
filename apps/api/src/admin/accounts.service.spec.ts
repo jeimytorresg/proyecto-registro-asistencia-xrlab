@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { loginAttemptKey } from '../auth/login-attempts.service';
 import { AccountsService } from './accounts.service';
 
 type QueryCall = [string, unknown[]];
@@ -90,6 +91,7 @@ describe('AccountsService', () => {
       expect(reset?.[1]).toEqual(['p-1']);
       expect(executed.some(([sql]) => sql.includes('update refresh_tokens'))).toBe(true);
       expect(executed.some(([sql]) => sql.includes('update auth_tokens'))).toBe(true);
+      expect(executed).toContainEqual([expect.stringContaining('delete from auth_attempts'), [loginAttemptKey('ana@xrlab.test')]]);
     });
 
     it('usa el rol de la tabla para validar el perfil', async () => {

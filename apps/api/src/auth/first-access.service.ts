@@ -68,9 +68,16 @@ export class FirstAccessService {
 
   /** Guarda la contraseña de una cuenta elegible y cierra el primer ingreso. Después se inicia sesión con login. */
   async complete(email: string, password: string, requestId: string): Promise<{ email: string }> {
+    // Lectura sin bloqueo: un correo no elegible se rechaza sin gastar CPU en argon2 ni abrir una transacción.
+    if ((await this.status(email)) !== 'FIRST_ACCESS') {
+      throw FIRST_ACCESS_UNAVAILABLE();
+    }
+
+    // argon2 fuera de la transacción: no retiene una conexión del pool ni el bloqueo de la fila mientras calcula.
+    const passwordHash = await this.passwords.hash(password);
+
     return this.db.withTransaction(async (client) => {
       const profile = await this.lockEligibleProfile(client, email);
-      const passwordHash = await this.passwords.hash(password);
 
       await client.query(
         `update users_profiles

@@ -8,6 +8,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { FirstAccessService } from './first-access.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { LoginAttemptsService } from './login-attempts.service';
 import { MailService } from './mail.service';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
@@ -31,6 +32,7 @@ import { UsersRepository } from './users.repository';
     AuthTokensRepository,
     FirstAccessService,
     JwtAuthGuard,
+    LoginAttemptsService,
     MailService,
     PasswordService,
     TokenService,

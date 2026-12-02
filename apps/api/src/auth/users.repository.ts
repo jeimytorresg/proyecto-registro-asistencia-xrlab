@@ -37,9 +37,19 @@ interface UserRow {
   legacy_password_salt: string | null;
 }
 
-const USER_COLUMNS = `
-  id, firebase_uid, email::text as email, role, first_name, last_name, active, last_login_at, password_hash,
-  sessions_revoked_at, legacy_password_hash, legacy_password_salt
+/**
+ * "Desactivar" en el panel solo marca `students`/`teachers`: aquí la cuenta deja de estar activa también, así que
+ * el login, el refresh y el guard dejan de aceptarla (y vuelve a valer al reactivar el registro).
+ */
+const USER_SELECT = `
+  select
+    profile.id, profile.firebase_uid, profile.email::text as email, profile.role, profile.first_name,
+    profile.last_name, profile.last_login_at, profile.password_hash, profile.sessions_revoked_at,
+    profile.legacy_password_hash, profile.legacy_password_salt,
+    (profile.active and coalesce(student.active, true) and coalesce(teacher.active, true)) as active
+  from users_profiles profile
+  left join students student on student.user_profile_id = profile.id
+  left join teachers teacher on teacher.user_profile_id = profile.id
 `;
 
 function toUser(row: UserRow): UserWithCredentials {
@@ -74,7 +84,7 @@ export class UsersRepository {
 
   async findByEmail(email: string): Promise<UserWithCredentials | null> {
     const result = await this.db.query<UserRow>(
-      `select ${USER_COLUMNS} from users_profiles where email = $1 limit 1;`,
+      `${USER_SELECT} where profile.email = $1 limit 1;`,
       [email],
     );
 
@@ -83,7 +93,7 @@ export class UsersRepository {
 
   async findById(id: string): Promise<UserWithCredentials | null> {
     const result = await this.db.query<UserRow>(
-      `select ${USER_COLUMNS} from users_profiles where id = $1 limit 1;`,
+      `${USER_SELECT} where profile.id = $1 limit 1;`,
       [id],
     );
 
@@ -92,7 +102,11 @@ export class UsersRepository {
 
   async setPasswordHash(id: string, passwordHash: string): Promise<void> {
     await this.db.query(
-      `update users_profiles set password_hash = $2, updated_at = now() where id = $1;`,
+      // La contraseña nueva reemplaza cualquier otra credencial: el hash importado y el primer ingreso pendiente.
+      `update users_profiles
+       set password_hash = $2, legacy_password_hash = null, legacy_password_salt = null,
+           first_access_enabled = false, updated_at = now()
+       where id = $1;`,
       [id, passwordHash],
     );
   }

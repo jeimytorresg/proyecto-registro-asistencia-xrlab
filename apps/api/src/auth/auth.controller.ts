@@ -22,8 +22,14 @@ import { AuthService, type SessionTokens } from './auth.service';
 import { type AccessStatus, FirstAccessService } from './first-access.service';
 import type { AuthenticatedUser } from './jwt-auth.guard';
 
-/** Límite estricto para los endpoints que prueban credenciales o disparan correos. */
-const SENSITIVE_THROTTLE = { default: { limit: 5, ttl: 60_000 } };
+/**
+ * Por IP y por instancia (en serverless cada instancia cuenta aparte). Un aula detrás de una misma IP no debe
+ * bloquearse al inicio de la clase; el freno contra fuerza bruta a una cuenta es LoginAttemptsService (en Postgres).
+ */
+const LOGIN_THROTTLE = { default: { limit: 30, ttl: 60_000 } };
+
+/** Endpoints de enlaces por correo: poco uso legítimo, límite más estricto. */
+const LINK_THROTTLE = { default: { limit: 10, ttl: 60_000 } };
 
 @Controller('auth')
 export class AuthController {
@@ -34,7 +40,7 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(200)
-  @Throttle(SENSITIVE_THROTTLE)
+  @Throttle(LOGIN_THROTTLE)
   @ResponseMessage('Sesión iniciada.')
   login(@Body(new ZodBodyPipe(loginSchema)) body: LoginDto): Promise<SessionTokens> {
     return this.auth.login(body.email, body.password);
@@ -59,7 +65,7 @@ export class AuthController {
 
   @Post('set-password')
   @HttpCode(200)
-  @Throttle(SENSITIVE_THROTTLE)
+  @Throttle(LINK_THROTTLE)
   @ResponseMessage('Contraseña actualizada. Ya puede iniciar sesión.')
   async setPassword(@Body(new ZodBodyPipe(setPasswordSchema)) body: SetPasswordDto): Promise<null> {
     await this.auth.setPassword(body.token, body.password);
@@ -70,7 +76,7 @@ export class AuthController {
   /** Público: decide si el login pide la contraseña o la creación de contraseña (primer ingreso). */
   @Post('access-status')
   @HttpCode(200)
-  @Throttle(SENSITIVE_THROTTLE)
+  @Throttle(LOGIN_THROTTLE)
   @ResponseMessage('Estado de acceso consultado.')
   async accessStatus(
     @Body(new ZodBodyPipe(accessStatusSchema)) body: AccessStatusDto,
@@ -81,7 +87,7 @@ export class AuthController {
   /** Público: primer ingreso, guarda la contraseña de una cuenta registrada que aún no la tiene. */
   @Post('first-access')
   @HttpCode(200)
-  @Throttle(SENSITIVE_THROTTLE)
+  @Throttle(LOGIN_THROTTLE)
   @ResponseMessage('Contraseña creada. Ya puede iniciar sesión.')
   firstAccessComplete(
     @Body(new ZodBodyPipe(firstAccessSchema)) body: FirstAccessDto,
@@ -92,7 +98,7 @@ export class AuthController {
 
   @Post('forgot-password')
   @HttpCode(200)
-  @Throttle(SENSITIVE_THROTTLE)
+  @Throttle(LINK_THROTTLE)
   @ResponseMessage('Si el correo está registrado, recibirá un enlace para restablecer su contraseña.')
   async forgotPassword(@Body(new ZodBodyPipe(forgotPasswordSchema)) body: ForgotPasswordDto): Promise<null> {
     await this.auth.forgotPassword(body.email);

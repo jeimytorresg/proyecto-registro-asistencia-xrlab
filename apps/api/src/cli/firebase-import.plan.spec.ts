@@ -5,6 +5,7 @@ const profile = (overrides: Partial<ProfileSnapshot> = {}): ProfileSnapshot => (
   firebaseUid: 'uid-1',
   email: 'ana@xrlab.test',
   hasPassword: false,
+  firstAccessEnabled: false,
   ...overrides,
 });
 
@@ -34,13 +35,34 @@ describe('planFirebaseImport', () => {
     ]);
   });
 
-  it('si el UID no coincide, busca el perfil por correo sin distinguir mayúsculas', () => {
+  it('si el UID no coincide, usa el correo verificado (sin distinguir mayúsculas) y lo informa para revisar', () => {
     const plan = planFirebaseImport(
-      [{ localId: 'uid-x', email: 'ANA@xrlab.test', passwordHash: 'aGFzaA==', salt: 'c2FsdA==' }],
+      [{ localId: 'uid-x', email: 'ANA@xrlab.test', emailVerified: true, passwordHash: 'aGFzaA==', salt: 'c2FsdA==' }],
       [profile({ firebaseUid: 'manual-student-1' })],
     );
 
     expect(plan.actions[0]).toMatchObject({ kind: 'IMPORT_HASH', profileId: 'p-1' });
+    expect(plan.matchedByEmail).toEqual(['ana@xrlab.test']);
+  });
+
+  it('no cruza por un correo sin verificar: alguien pudo registrarlo en Firebase con el correo de otro', () => {
+    const plan = planFirebaseImport(
+      [{ localId: 'uid-x', email: 'ana@xrlab.test', passwordHash: 'aGFzaA==', salt: 'c2FsdA==' }],
+      [profile({ firebaseUid: 'manual-student-1' })],
+    );
+
+    expect(plan.actions).toEqual([]);
+    expect(plan.withoutProfile).toEqual(['ana@xrlab.test']);
+  });
+
+  it('no revierte un restablecer acceso del panel con el hash viejo de Firebase', () => {
+    const plan = planFirebaseImport(
+      [{ localId: 'uid-1', passwordHash: 'aGFzaA==', salt: 'c2FsdA==' }],
+      [profile({ firstAccessEnabled: true })],
+    );
+
+    expect(plan.actions).toEqual([]);
+    expect(plan.skipped).toEqual([{ email: 'ana@xrlab.test', reason: 'primer ingreso ya habilitado desde el panel' }]);
   });
 
   it('habilita el primer ingreso de quien nunca definió contraseña en Firebase', () => {

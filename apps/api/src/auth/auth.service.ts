@@ -4,6 +4,7 @@ import { ApiError } from '../common/api-error';
 import type { Env } from '../config/env.schema';
 import { AuthTokensRepository, type AuthTokenPurpose } from './auth-tokens.repository';
 import { type FirebaseHashConfig, verifyFirebaseScrypt } from './firebase-scrypt';
+import { LOGIN_WINDOW_MINUTES, LoginAttemptsService } from './login-attempts.service';
 import { MailService } from './mail.service';
 import { PasswordService } from './password.service';
 import { hashOpaqueToken, TokenService } from './token.service';
@@ -24,6 +25,13 @@ const INVALID_CREDENTIALS = (): ApiError =>
 
 const INVALID_REFRESH = (): ApiError =>
   new ApiError(401, 'AUTH_INVALID_TOKEN', 'La sesión no es válida o expiró. Inicie sesión de nuevo.');
+
+const TOO_MANY_ATTEMPTS = (): ApiError =>
+  new ApiError(
+    429,
+    'AUTH_TOO_MANY_ATTEMPTS',
+    `Demasiados intentos fallidos con este correo. Espere ${LOGIN_WINDOW_MINUTES} minutos o pida al administrador que restablezca su acceso.`,
+  );
 
 const INVALID_LINK = (): ApiError =>
   new ApiError(400, 'AUTH_TOKEN_INVALID', 'El enlace no es válido o ya expiró. Solicite uno nuevo.');
@@ -52,18 +60,25 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly mail: MailService,
     private readonly config: ConfigService<Env, true>,
+    private readonly attempts: LoginAttemptsService,
   ) {}
 
   async login(email: string, password: string): Promise<SessionTokens> {
+    if (await this.attempts.isBlocked(email)) {
+      throw TOO_MANY_ATTEMPTS();
+    }
+
     const user = await this.users.findByEmail(email);
 
     // Mismo error y un costo de CPU parecido para correo inexistente, cuenta inactiva, sin contraseña o contraseña errónea.
     const valid = user?.active ? await this.verifyPassword(user, password) : await this.passwords.verifyDummy(password);
 
     if (!user || !valid) {
+      await this.attempts.recordFailure(email);
       throw INVALID_CREDENTIALS();
     }
 
+    await this.attempts.clear(email);
     await this.users.touchLastLogin(user.id);
 
     return this.issueSession(user);

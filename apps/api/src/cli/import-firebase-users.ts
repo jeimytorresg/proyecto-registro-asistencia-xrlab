@@ -28,8 +28,14 @@ const printList = (title: string, items: string[]): void => {
 };
 
 async function loadProfiles(client: Client): Promise<ProfileSnapshot[]> {
-  const result = await client.query<{ id: string; firebase_uid: string; email: string; has_password: boolean }>(
-    `select id, firebase_uid, email::text as email,
+  const result = await client.query<{
+    id: string;
+    firebase_uid: string;
+    email: string;
+    has_password: boolean;
+    first_access_enabled: boolean;
+  }>(
+    `select id, firebase_uid, email::text as email, first_access_enabled,
             (password_hash is not null or legacy_password_hash is not null) as has_password
      from users_profiles`,
   );
@@ -39,6 +45,7 @@ async function loadProfiles(client: Client): Promise<ProfileSnapshot[]> {
     firebaseUid: row.firebase_uid,
     email: row.email,
     hasPassword: row.has_password,
+    firstAccessEnabled: row.first_access_enabled,
   }));
 }
 
@@ -47,7 +54,7 @@ async function applyAction(client: Client, action: ImportAction): Promise<number
     action.kind === 'IMPORT_HASH'
       ? await client.query(
           `update users_profiles set legacy_password_hash = $2, legacy_password_salt = $3, updated_at = now()
-           where id = $1 and ${STILL_WITHOUT_PASSWORD}`,
+           where id = $1 and ${STILL_WITHOUT_PASSWORD} and not first_access_enabled`,
           [action.profileId, action.hash, action.salt],
         )
       : await client.query(
@@ -66,6 +73,7 @@ function printPlan(plan: ImportPlan): void {
   print(`Contraseñas de Firebase a importar: ${imports.length}`);
   printList('Sin contraseña en Firebase (quedan con primer ingreso)', firstAccess.map((action) => action.email));
   printList('Omitidas', plan.skipped.map((item) => `${item.email}: ${item.reason}`));
+  printList('Encontradas por correo verificado (el UID no coincidía; revisar)', plan.matchedByEmail);
   printList('En Firebase pero sin perfil en XRLAB (no se importan)', plan.withoutProfile);
   printList('Perfiles de XRLAB que no están en el export (necesitarán "Restablecer acceso")', plan.profilesNotExported);
 }
