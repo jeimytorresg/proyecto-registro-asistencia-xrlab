@@ -180,7 +180,9 @@ export class AuthService {
 
       return response.data.status;
     } catch (error) {
-      throw new Error(apiErrorMessage(error, 'No pudimos verificar tu correo. Inténtalo de nuevo.'));
+      throw new Error(
+        apiErrorMessage(error, 'No pudimos verificar tu correo. Inténtalo de nuevo.'),
+      );
     }
   }
 
@@ -197,7 +199,9 @@ export class AuthService {
         passwordConfirmation,
       });
     } catch (error) {
-      throw new Error(apiErrorMessage(error, 'No pudimos crear tu contraseña. Inténtalo de nuevo.'));
+      throw new Error(
+        apiErrorMessage(error, 'No pudimos crear tu contraseña. Inténtalo de nuevo.'),
+      );
     }
   }
 

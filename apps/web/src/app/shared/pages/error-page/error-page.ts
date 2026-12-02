@@ -10,7 +10,8 @@ interface ErrorCopy {
 const ERROR_COPY: Readonly<Record<string, ErrorCopy>> = {
   ROLE_FORBIDDEN: {
     title: 'No tienes acceso a esta sección',
-    message: 'Tu rol no tiene permisos para entrar aquí. Si crees que es un error, avisa a un administrador.',
+    message:
+      'Tu rol no tiene permisos para entrar aquí. Si crees que es un error, avisa a un administrador.',
   },
   NETWORK: {
     title: 'Sin conexión con el servidor',

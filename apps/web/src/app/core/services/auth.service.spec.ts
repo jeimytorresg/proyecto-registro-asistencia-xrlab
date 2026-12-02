@@ -142,7 +142,9 @@ describe('AuthService', () => {
       const pending = auth.login('admin@xrlab.test', 'secreto');
       http.expectOne(`${API}/auth/login`).error(new ProgressEvent('error'), { status: 0 });
 
-      await expect(pending).rejects.toThrow('No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.');
+      await expect(pending).rejects.toThrow(
+        'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.',
+      );
     });
   });
 
@@ -223,7 +225,9 @@ describe('AuthService', () => {
       const pending = auth.getAccessToken({ rejected: 'access-1' });
       (await expectRefresh()).error(new ProgressEvent('error'), { status: 0 });
 
-      await expect(pending).rejects.toThrow('No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.');
+      await expect(pending).rejects.toThrow(
+        'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.',
+      );
       await expect(pending).rejects.not.toBeInstanceOf(SessionExpiredError);
       expect(auth.state().status).toBe('authenticated');
       expect(storage.getItem(REFRESH_TOKEN_KEY)).toBe(issued(1).refreshToken);

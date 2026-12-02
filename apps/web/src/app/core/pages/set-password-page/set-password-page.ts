@@ -19,7 +19,8 @@ const TOKEN_MAX_LENGTH = 200;
 
       @if (!hasValidToken) {
         <app-alert kind="err" title="Enlace no válido">
-          El enlace no es válido o está incompleto. Pide a un administrador que restablezca tu acceso.
+          El enlace no es válido o está incompleto. Pide a un administrador que restablezca tu
+          acceso.
         </app-alert>
         <a class="btn secondary" routerLink="/login">Ir al inicio de sesión</a>
       } @else if (done(); as doneMessage) {
@@ -27,26 +28,43 @@ const TOKEN_MAX_LENGTH = 200;
         <a class="btn" routerLink="/login">Iniciar sesión</a>
       } @else {
         <p class="intro">
-          Mínimo {{ minLength }} caracteres, con letras y números. El enlace sirve una sola vez y, al
-          guardar, se cierran las sesiones abiertas de tu cuenta.
+          Mínimo {{ minLength }} caracteres, con letras y números. El enlace sirve una sola vez y,
+          al guardar, se cierran las sesiones abiertas de tu cuenta.
         </p>
 
         @if (error(); as currentError) {
-          <app-alert kind="err" title="No pudimos guardar la contraseña">{{ currentError }}</app-alert>
+          <app-alert kind="err" title="No pudimos guardar la contraseña">{{
+            currentError
+          }}</app-alert>
         }
 
         <form class="form-grid" [formGroup]="form" (ngSubmit)="submit()" novalidate>
           <div class="field">
             <label for="password">Nueva contraseña</label>
-            <input id="password" type="password" formControlName="password" autocomplete="new-password" />
+            <input
+              id="password"
+              type="password"
+              formControlName="password"
+              autocomplete="new-password"
+            />
           </div>
 
           <div class="field">
             <label for="confirm">Confirmar contraseña</label>
-            <input id="confirm" type="password" formControlName="confirm" autocomplete="new-password" />
+            <input
+              id="confirm"
+              type="password"
+              formControlName="confirm"
+              autocomplete="new-password"
+            />
           </div>
 
-          <button class="btn block" type="submit" [disabled]="isSubmitting()" [attr.aria-busy]="isSubmitting()">
+          <button
+            class="btn block"
+            type="submit"
+            [disabled]="isSubmitting()"
+            [attr.aria-busy]="isSubmitting()"
+          >
             {{ isSubmitting() ? 'Guardando…' : 'Guardar contraseña' }}
           </button>
         </form>
