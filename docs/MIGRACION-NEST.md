@@ -1,17 +1,17 @@
 # Migración de Firebase Functions a un backend NestJS
 
 Estado (2026-12-01): **el código de la migración está completo** en la rama `feat/migracion-nest` (sin push).
-Fases 0 a 6 hechas; la Fase 7 (calidad) está en curso, ver "Pendiente". El paso a producción necesita acciones del
-equipo con acceso a Firebase, Neon y Vercel: ver "Para pasar a producción".
+Fases 0 a 7 hechas. Solo falta probar en el navegador y el paso a producción, que necesita acciones del equipo con
+acceso a Firebase, Neon y Vercel: ver "Para pasar a producción".
 
 ## Para pasar a producción (pasos del equipo, en este orden)
 
-La base de Neon es la misma que usa hoy el backend Express desplegado. Las migraciones 0004 a 0006 solo **agregan**
+La base de Neon es la misma que usa hoy el backend Express desplegado. Las migraciones 0004 a 0007 solo **agregan**
 columnas y tablas, así que se pueden correr antes del corte sin romper nada.
 
 1. **Migraciones en Neon** (cadena `-pooler`). Antes, `npm run database:install`. Después:
-   `DATABASE_URL=<neon> npm run database:migrate:auth`, luego `database:migrate:first-access` y
-   `database:migrate:firebase-hash`.
+   `DATABASE_URL=<neon> npm run database:migrate:auth`, luego `database:migrate:first-access`,
+   `database:migrate:firebase-hash` y `database:migrate:auth-attempts`.
 2. **Variables de entorno en Vercel** (Production). Generar los secretos con
    `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`:
    - `NODE_ENV=production`, `DATABASE_URL` (Neon `-pooler`), `PG_POOL_MAX=2`.
@@ -35,6 +35,25 @@ columnas y tablas, así que se pueden correr antes del corte sin romper nada.
 Quien no pueda entrar después del corte (cuenta creada en el sistema viejo entre el export y el despliegue, o que no
 estaba en el export) se resuelve desde el panel con **Restablecer acceso**: la persona crea su contraseña en el login.
 
+## Probar en local (navegador)
+
+1. Docker Desktop abierto y `npm run db:up`. Con la base local que ya existe, aplicar solo las migraciones nuevas:
+   `DATABASE_URL=postgresql://xrlab:xrlab_dev@127.0.0.1:5433/xrlab npm run database:migrate:first-access`, luego
+   `database:migrate:firebase-hash` y `database:migrate:auth-attempts` (con la misma variable).
+   Base nueva: `npm run database:install`, `database:migrate:all`, `database:seed`, `database:seed:users` y
+   `database:seed:passwords`, todos con esa `DATABASE_URL`.
+2. Cerrar cualquier API o frontend que haya quedado abierto de antes (puertos 3000 y 4300).
+3. `npm --prefix apps/web install` (el rediseño trajo dependencias nuevas), `npm run api:start` y `npm run web:start`.
+   Abrir `http://127.0.0.1:4300`.
+4. Qué probar:
+   - Login con los botones de usuarios de desarrollo (admin, docente, estudiante). Recargar la página: la sesión sigue.
+   - Panel → Estudiantes → crear uno con un correo nuevo. Salir, escribir ese correo en el login: debe pedir crear la
+     contraseña (mínimo 8 caracteres, letras y números) y luego entrar a la pantalla del estudiante.
+   - Como admin, **Restablecer acceso** de ese estudiante: su sesión se cierra y en el login vuelve a crear contraseña.
+   - **Desactivar** al estudiante: ya no puede entrar. Reactivarlo (Editar → Guardar): vuelve a entrar.
+   - Kiosko (admin o docente): el QR se genera y rota. Registros → Exportar Excel descarga el archivo.
+   - Escribir 11 veces mal la contraseña de un correo: aparece el aviso de demasiados intentos.
+
 ## Lo hecho el 2026-12-01
 
 - **Fase 4 cerrada:** frontend sin Firebase, revisado por `code-reviewer` y `security-reviewer` (sin hallazgos
@@ -52,19 +71,28 @@ estaba en el export) se resuelve desde el panel con **Restablecer acceso**: la p
   `functions/`, `firebase.json` y `.firebaserc`; los `pcN-verify` viven en `apps/api/scripts/verify/`.
 - **Verificación local:** smoke de auth y del flujo de primer ingreso contra Postgres real; `pc1`-`pc4` pasan contra
   la API (pc1-pc3 a través del handler de Vercel simulado); builds de prod y dev del frontend.
+- **Fase 7:** cobertura de la API 98/94/99/98 % (sentencias/ramas/funciones/líneas, 363 tests; web 60 tests) y
+  revisión de seguridad del backend (sin críticos). Corregido: desactivar a un estudiante o docente ahora corta su
+  acceso; límite de intentos fallidos por cuenta en Postgres (10 en 15 min, migración 0007) y límite por IP más
+  holgado (30/min) para que un aula no se bloquee; argon2 fuera de la transacción del primer ingreso; la importación
+  no revierte un "restablecer acceso" y solo cruza por correo verificado.
 - `/forgot-password` se quitó del frontend (en main la recuperación la hace el admin). La API conserva
   `forgot-password` y `set-password` por si más adelante se configura correo.
 
 ## Pendiente
 
-- **Fase 7 (calidad):** cobertura de la API al 80 % en las cuatro métricas (`jest.config.js` lo exige) y revisión de
-  seguridad del auth del backend (incluye lo nuevo). En curso.
+- **Prueba en el navegador** del flujo completo: ver "Probar en local (navegador)".
 - **Junior A:** specs de `TokenService`, `PasswordService`, `ZodBodyPipe` y `MailService`, README de la API y el
   Dockerfile (opcional).
-- **Deuda conocida:** el refresh rotativo no tiene ventana de gracia; `forgot-password` tarda más si la cuenta existe;
-  el rate limit es en memoria por instancia (en Vercel es menos efectivo); los periodos y kioskos no se auditan y un
-  código de kiosko repetido devuelve 500 en vez de 409 (ambos vienen del backend Express); la columna `firebase_uid`
-  se puede borrar después del corte.
+- **Deuda conocida (riesgo bajo, aceptada por ahora):**
+  - El refresh rotativo no tiene ventana de gracia: si se pierde la respuesta de un refresh, se cierra la sesión.
+  - `forgot-password` tarda más si la cuenta existe; las cuentas importadas de Firebase tardan distinto en el login
+    hasta su primer ingreso (se puede deducir cuáles son migradas).
+  - Un refresh exactamente simultáneo con "restablecer acceso" puede dejar una sesión viva (ventana de ms).
+  - El primer ingreso no vence ni avisa por correo al dueño de la cuenta (decisión de producto heredada de main).
+  - El límite por IP es en memoria por instancia; el freno real a la fuerza bruta es el límite por cuenta.
+  - Periodos y kioskos no se auditan y un código de kiosko repetido devuelve 500 en vez de 409 (vienen de Express).
+  - Limpiar de vez en cuando `auth_attempts` viejos y, tras el corte, borrar la columna `firebase_uid`.
 
 ## Historial
 
@@ -265,7 +293,7 @@ administración, auditoría y registros manuales. Todo debe poder correr en plan
 
 ## Fases
 
-Estado al 2026-12-01: fases 0 a 6 hechas, 7 en curso (ver "Pendiente" arriba).
+Estado al 2026-12-01: fases 0 a 7 hechas (ver "Pendiente" arriba).
 
 ### Fase 0 - Base y red de seguridad
 - [x] Plan documentado.
