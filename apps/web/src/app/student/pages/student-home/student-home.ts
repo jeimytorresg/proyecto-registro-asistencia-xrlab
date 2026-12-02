@@ -1,17 +1,14 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  ElementRef,
   computed,
-  OnDestroy,
-  ViewChild,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { BrowserCodeReader, BrowserQRCodeReader } from '@zxing/browser';
-import { Camera, CircleCheck } from 'lucide-angular';
+import { CircleCheck } from 'lucide-angular';
 import { environment } from '../../../../environments/environment';
 import type {
   AttendanceExitResponse,
@@ -19,9 +16,9 @@ import type {
 } from '../../../core/models/attendance.models';
 import { AttendanceService } from '../../../core/services/attendance.service';
 import { AuthService } from '../../../core/services/auth.service';
-import { DeviceErrorReporterService } from '../../../core/services/device-error-reporter.service';
 import { fmt } from '../../../shared/format';
 import { Alert, Icon, Rings } from '../../../shared/ui';
+import { QrScannerPanel } from '../../components/qr-scanner-panel/qr-scanner-panel';
 
 interface ExitContext {
   qrToken: string;
@@ -29,28 +26,29 @@ interface ExitContext {
   entryAt: string | null;
 }
 
+const ENTRY_LOGOUT_DELAY_MS = 2200;
+const EXIT_LOGOUT_DELAY_MS = 2600;
+const SCAN_ERROR = 'No se pudo procesar el QR escaneado. Inténtalo de nuevo.';
+
 @Component({
   selector: 'app-student-home',
-  imports: [ReactiveFormsModule, Alert, Icon, Rings],
+  imports: [ReactiveFormsModule, Alert, Icon, Rings, QrScannerPanel],
   templateUrl: './student-home.html',
   styleUrl: './student-home.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class StudentHome implements OnDestroy {
-  @ViewChild('videoPreview') private videoPreview?: ElementRef<HTMLVideoElement>;
+export class StudentHome {
+  private readonly scannerPanel = viewChild(QrScannerPanel);
 
   readonly auth = inject(AuthService);
   readonly fmt = fmt;
-  readonly icons = { camera: Camera, ok: CircleCheck };
+  readonly icons = { ok: CircleCheck };
   readonly showDevTools = !environment.production;
   readonly firstName = computed(() => this.auth.session()?.profile.firstName ?? '');
 
   private readonly attendanceService = inject(AttendanceService);
-  private readonly deviceErrors = inject(DeviceErrorReporterService);
   private readonly fb = inject(FormBuilder);
-  private readonly codeReader = new BrowserQRCodeReader();
 
-  readonly cameraActive = signal(false);
   readonly isSubmitting = signal(false);
   readonly error = signal<string | null>(null);
   readonly result = signal<AttendanceScanResponse | null>(null);
@@ -68,6 +66,8 @@ export class StudentHome implements OnDestroy {
   /** Error del campo de actividades: solo después de intentar enviar. */
   readonly activitiesInvalid = signal(false);
 
+  private lastScannedToken = '';
+
   constructor() {
     // El aviso de campo vacío se quita en cuanto la persona empieza a escribir.
     this.activityForm.controls.activitiesText.valueChanges
@@ -75,63 +75,8 @@ export class StudentHome implements OnDestroy {
       .subscribe(() => this.activitiesInvalid.set(false));
   }
 
-  private scannerControls: { stop: () => void } | null = null;
-  private lastScannedToken = '';
-
-  ngOnDestroy(): void {
-    this.stopScanner();
-  }
-
-  async startScanner(): Promise<void> {
-    if (this.cameraActive() || this.isSubmitting()) {
-      return;
-    }
-
-    this.error.set(null);
-    this.result.set(null);
-    this.exitResult.set(null);
-
-    try {
-      const videoElement = this.videoPreview?.nativeElement;
-
-      if (!videoElement) {
-        throw new Error('No pudimos mostrar la cámara. Recarga la página e inténtalo de nuevo.');
-      }
-
-      const devices = await BrowserCodeReader.listVideoInputDevices();
-
-      if (devices.length === 0) {
-        throw new Error('No encontramos una cámara en este dispositivo.');
-      }
-
-      const preferredDevice =
-        devices.find((device) => /back|rear|environment/i.test(device.label)) ??
-        devices[0];
-
-      this.scannerControls = await this.codeReader.decodeFromVideoDevice(
-        preferredDevice.deviceId,
-        videoElement,
-        (scanResult) => {
-          const text = scanResult?.getText();
-
-          if (text) {
-            void this.handleScannedToken(text);
-          }
-        },
-      );
-
-      this.cameraActive.set(true);
-    } catch (error) {
-      this.cameraActive.set(false);
-      this.error.set(this.getErrorMessage(error));
-      this.deviceErrors.report('CAMERA_START', error);
-    }
-  }
-
-  stopScanner(): void {
-    this.scannerControls?.stop();
-    this.scannerControls = null;
-    this.cameraActive.set(false);
+  onTokenScanned(token: string): void {
+    void this.handleScannedToken(token);
   }
 
   async submitManualToken(): Promise<void> {
@@ -142,6 +87,8 @@ export class StudentHome implements OnDestroy {
       return;
     }
 
+    // Probar el mismo token otra vez desde las herramientas de desarrollo es intencional.
+    this.lastScannedToken = '';
     await this.handleScannedToken(token);
   }
 
@@ -163,7 +110,6 @@ export class StudentHome implements OnDestroy {
     }
 
     this.activitiesInvalid.set(false);
-
     this.isSubmitting.set(true);
     this.error.set(null);
 
@@ -180,9 +126,9 @@ export class StudentHome implements OnDestroy {
 
       window.setTimeout(() => {
         void this.auth.logout();
-      }, 2600);
+      }, EXIT_LOGOUT_DELAY_MS);
     } catch (error) {
-      this.error.set(this.getErrorMessage(error));
+      this.error.set(errorMessage(error));
     } finally {
       this.isSubmitting.set(false);
     }
@@ -215,23 +161,20 @@ export class StudentHome implements OnDestroy {
       const response = await this.attendanceService.scanQr(token);
 
       this.result.set(response);
+      this.scannerPanel()?.stop();
 
       if (response.action === 'ENTRY_REGISTERED') {
-        this.stopScanner();
-
         window.setTimeout(() => {
           void this.auth.logout();
-        }, 2200);
+        }, ENTRY_LOGOUT_DELAY_MS);
 
         return;
       }
 
       if (response.action === 'EXIT_REQUIRES_ACTIVITIES') {
-        this.stopScanner();
         this.activityForm.reset({
           activitiesText: '',
         });
-
         this.exitContext.set({
           qrToken: token,
           attendanceSessionId: response.attendanceSessionId,
@@ -239,18 +182,15 @@ export class StudentHome implements OnDestroy {
         });
       }
     } catch (error) {
-      this.lastScannedToken = '';
-      this.error.set(this.getErrorMessage(error));
+      // El token que falló queda bloqueado: la cámara lo sigue viendo y no debe reenviarse en bucle.
+      // El kiosko lo cambia cada pocos segundos, así que el siguiente QR sí se envía.
+      this.error.set(errorMessage(error));
     } finally {
       this.isSubmitting.set(false);
     }
   }
+}
 
-  private getErrorMessage(error: unknown): string {
-    if (error instanceof DOMException && error.name === 'NotAllowedError') {
-      return 'Permite el acceso a la cámara en tu navegador para escanear el QR.';
-    }
-
-    return error instanceof Error ? error.message : 'No se pudo procesar el QR escaneado. Inténtalo de nuevo.';
-  }
+function errorMessage(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : SCAN_ERROR;
 }
