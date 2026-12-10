@@ -3,13 +3,15 @@ import {
   Component,
   HostListener,
   OnDestroy,
+  ElementRef,
+  viewChild,
   inject,
   computed,
   signal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Copy, Maximize, Minimize, Power, RefreshCw } from 'lucide-angular';
+import { Copy, Lock, Maximize, Minimize, Power, RefreshCw } from 'lucide-angular';
 import * as QRCode from 'qrcode';
 import { environment } from '../../../../environments/environment';
 import type { CatalogKiosk } from '../../../core/models/admin-pc4.models';
@@ -19,8 +21,12 @@ import type {
   QrBatchToken,
 } from '../../../core/models/kiosk.models';
 import { AuthService } from '../../../core/services/auth.service';
+import { KioskLock } from '../../../core/services/kiosk-lock.service';
 import { KioskService } from '../../../core/services/kiosk.service';
 import { Alert, Icon, Rings } from '../../../shared/ui';
+
+/** Tras este tiempo sin tocar nada, el kiosko desbloqueado vuelve a bloquearse. */
+const RELOCK_AFTER_MS = 60_000;
 
 @Component({
   selector: 'app-kiosk-home',
@@ -32,9 +38,18 @@ import { Alert, Icon, Rings } from '../../../shared/ui';
 export class KioskHome implements OnDestroy {
   readonly auth = inject(AuthService);
   readonly showDevTools = !environment.production;
-  readonly icons = { maximize: Maximize, minimize: Minimize, refresh: RefreshCw, copy: Copy, power: Power };
+  readonly icons = { maximize: Maximize, minimize: Minimize, refresh: RefreshCw, copy: Copy, power: Power, lock: Lock };
 
   private readonly kioskService = inject(KioskService);
+  private readonly kioskLock = inject(KioskLock);
+
+  /** Con una sesión abierta, el kiosko está bloqueado salvo que el operador lo desbloquee. */
+  readonly locked = this.kioskLock.locked;
+  readonly unlocking = signal(false);
+  readonly unlockError = signal<string | null>(null);
+  readonly unlockBusy = signal(false);
+  private readonly unlockInput = viewChild<ElementRef<HTMLInputElement>>('unlockInput');
+  private relockTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly queryParams = toSignal(inject(ActivatedRoute).queryParamMap);
 
@@ -83,6 +98,72 @@ export class KioskHome implements OnDestroy {
 
   ngOnDestroy(): void {
     this.stopRotation();
+    this.clearRelockTimer();
+    this.kioskLock.unlock();
+  }
+
+  /** Cualquier toque del operador con el kiosko desbloqueado reinicia la cuenta de re-bloqueo. */
+  @HostListener('document:pointerdown')
+  @HostListener('document:keydown')
+  onActivity(): void {
+    if (this.session() && !this.locked()) {
+      this.armRelockTimer();
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    this.closeUnlock();
+  }
+
+  openUnlock(): void {
+    this.unlockError.set(null);
+    this.unlocking.set(true);
+    setTimeout(() => this.unlockInput()?.nativeElement.focus());
+  }
+
+  closeUnlock(): void {
+    this.unlocking.set(false);
+    this.unlockError.set(null);
+  }
+
+  async submitUnlock(event: Event, password: string): Promise<void> {
+    event.preventDefault();
+
+    if (!password || this.unlockBusy()) {
+      return;
+    }
+
+    this.unlockBusy.set(true);
+    this.unlockError.set(null);
+
+    try {
+      await this.auth.verifyPassword(password);
+      this.kioskLock.unlock();
+      this.unlocking.set(false);
+      this.armRelockTimer();
+    } catch (error) {
+      this.unlockError.set(this.getErrorMessage(error));
+    } finally {
+      this.unlockBusy.set(false);
+    }
+  }
+
+  lockNow(): void {
+    this.clearRelockTimer();
+    this.kioskLock.lock();
+  }
+
+  private armRelockTimer(): void {
+    this.clearRelockTimer();
+    this.relockTimer = setTimeout(() => this.lockNow(), RELOCK_AFTER_MS);
+  }
+
+  private clearRelockTimer(): void {
+    if (this.relockTimer) {
+      clearTimeout(this.relockTimer);
+      this.relockTimer = null;
+    }
   }
 
   @HostListener('document:fullscreenchange')
@@ -116,6 +197,7 @@ export class KioskHome implements OnDestroy {
 
       this.session.set(result.session);
       this.statusMessage.set('');
+      this.kioskLock.lock();
 
       await this.refreshBatch();
       this.startRotation();
@@ -141,6 +223,8 @@ export class KioskHome implements OnDestroy {
       await this.kioskService.closeSession(currentSession.id);
 
       this.stopRotation();
+      this.clearRelockTimer();
+      this.kioskLock.unlock();
       this.session.set(null);
       this.batch.set(null);
       this.currentToken.set(null);

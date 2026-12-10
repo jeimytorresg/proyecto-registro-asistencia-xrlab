@@ -4,8 +4,10 @@ import { Router } from '@angular/router';
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   connectAuthEmulator,
+  EmailAuthProvider,
   getAuth,
   onIdTokenChanged,
+  reauthenticateWithCredential,
   signInWithEmailAndPassword,
   signOut,
   type Auth,
@@ -157,6 +159,23 @@ export class AuthService {
     }
 
     return user.getIdToken(forceRefresh);
+  }
+
+  /** Comprueba la contraseña de la sesión actual sin cambiarla (p. ej. para desbloquear el kiosko). */
+  async verifyPassword(password: string): Promise<void> {
+    const user = this.getFirebaseAuth().currentUser;
+
+    if (!user?.email) {
+      throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.');
+    }
+
+    try {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    } catch (error) {
+      const message = this.mapAuthError(error);
+
+      throw new Error(message === 'Correo o contraseña incorrectos.' ? 'Contraseña incorrecta.' : message);
+    }
   }
 
   /** Indica si el correo debe crear su contraseña (primer ingreso) o iniciar sesión. */

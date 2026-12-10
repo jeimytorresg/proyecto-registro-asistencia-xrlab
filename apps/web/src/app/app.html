@@ -1,7 +1,7 @@
 <div class="app-shell" [class.bare]="edgeToEdge()">
   <a class="skip-link" href="#contenido" (click)="skipToContent($event)">Saltar al contenido</a>
 
-  @if (!fullBleed()) {
+  @if (!fullBleed() && !kioskLock.locked()) {
     <header class="topbar">
       <p class="who">
         <strong>{{ name() }}</strong>

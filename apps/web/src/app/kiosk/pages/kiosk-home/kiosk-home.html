@@ -97,7 +97,16 @@
       }
     </section>
 
+    @if (locked()) {
+      <button class="lock" type="button" aria-label="Desbloquear el kiosko" (click)="openUnlock()">
+        <app-icon [icon]="icons.lock" [size]="18" />
+      </button>
+    } @else {
     <div class="controls" role="group" aria-label="Controles del kiosko">
+      <button type="button" (click)="lockNow()">
+        <app-icon [icon]="icons.lock" [size]="18" />
+        Bloquear
+      </button>
       <button type="button" (click)="toggleFullscreen()">
         <app-icon [icon]="isFullscreen() ? icons.minimize : icons.maximize" [size]="18" />
         {{ isFullscreen() ? 'Salir de pantalla completa' : 'Pantalla completa' }}
@@ -117,5 +126,39 @@
         Cerrar kiosko
       </button>
     </div>
+    }
+
+    @if (unlocking()) {
+      <div class="scrim" (click)="closeUnlock()">
+        <form
+          class="unlock"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unlock-title"
+          (click)="$event.stopPropagation()"
+          (submit)="submitUnlock($event, unlockInput.value)"
+        >
+          <h2 id="unlock-title">Desbloquear kiosko</h2>
+          <label for="unlock-password">Contraseña de tu cuenta</label>
+          <input
+            #unlockInput
+            id="unlock-password"
+            type="password"
+            autocomplete="current-password"
+            [attr.aria-invalid]="unlockError() ? 'true' : null"
+            [attr.aria-describedby]="unlockError() ? 'unlock-error' : null"
+          />
+          @if (unlockError(); as message) {
+            <span class="error" id="unlock-error" role="alert">{{ message }}</span>
+          }
+          <div class="actions">
+            <button class="cancel" type="button" (click)="closeUnlock()">Cancelar</button>
+            <button class="ok" type="submit" [disabled]="unlockBusy()">
+              {{ unlockBusy() ? 'Comprobando…' : 'Desbloquear' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    }
   }
 </div>
