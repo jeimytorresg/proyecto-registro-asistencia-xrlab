@@ -1,6 +1,5 @@
 import { isDevMode } from '@angular/core';
 import { Routes } from '@angular/router';
-import { kioskLockGuard } from './core/guards/kiosk-lock.guard';
 import { roleGuard } from './core/guards/role.guard';
 
 export const routes: Routes = [
@@ -20,7 +19,6 @@ export const routes: Routes = [
     path: 'kiosk',
     title: 'Kiosko',
     canActivate: [roleGuard(['ADMIN', 'TEACHER'])],
-    canDeactivate: [kioskLockGuard],
     loadComponent: () => import('./kiosk/pages/kiosk-home/kiosk-home').then((m) => m.KioskHome),
   },
   {

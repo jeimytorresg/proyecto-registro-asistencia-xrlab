@@ -3,7 +3,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from './core/services/auth.service';
-import { KioskLock } from './core/services/kiosk-lock.service';
 import { fmt } from './shared/format';
 
 /** Rutas que traen su propio diseño a pantalla completa (sin cabecera global). */
@@ -34,8 +33,6 @@ export class App {
     ),
     { initialValue: location.pathname },
   );
-
-  readonly kioskLock = inject(KioskLock);
 
   readonly fullBleed = computed(() => isFullBleed(this.url()));
   readonly edgeToEdge = computed(() => this.fullBleed() || isEdgeToEdge(this.url()));
