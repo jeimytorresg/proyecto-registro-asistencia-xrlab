@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from './core/services/auth.service';
+import { NotificationsService } from './core/services/notifications.service';
 import { fmt } from './shared/format';
 
 /** Rutas que traen su propio diseño a pantalla completa (sin cabecera global). */
@@ -42,7 +43,13 @@ export class App {
     return profile ? `${profile.firstName} ${profile.lastName}`.trim() : '';
   });
   readonly roleLabel = computed(() => fmt.role(this.auth.role()));
-  readonly canManage = computed(() => this.auth.role() === 'ADMIN' || this.auth.role() === 'TEACHER');
+  readonly canManage = computed(
+    () => this.auth.role() === 'ADMIN' || this.auth.role() === 'TEACHER',
+  );
+  readonly unread = inject(NotificationsService).unread;
+  readonly notificationsLink = computed(() =>
+    this.canManage() ? '/admin/notifications' : '/notifications',
+  );
 
   /** Lleva el foco al contenido; un href "#..." recargaría la raíz por el <base href="/">. */
   skipToContent(event: Event): void {

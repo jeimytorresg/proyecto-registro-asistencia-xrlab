@@ -19,6 +19,12 @@ functions/.secret.local
 database/node_modules/
 database/.env
 
+# API (NestJS)
+apps/api/node_modules/
+apps/api/dist/
+apps/api/coverage/
+apps/api/*.tsbuildinfo
+
 # Local / OS
 .env
 .env.*
@@ -34,3 +40,8 @@ Thumbs.db
 
 .vercel
 .env*
+
+# Export de Firebase Auth (Fase 5): contiene hashes de contraseñas, nunca se versiona.
+firebase-users*.json
+/users.json
+/apps/api/users.json

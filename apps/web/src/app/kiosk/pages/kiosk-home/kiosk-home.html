@@ -16,6 +16,12 @@
       <button class="btn big" type="button" [disabled]="isBusy()" [attr.aria-busy]="isBusy()" (click)="openKiosk()">
         {{ isBusy() ? 'Abriendo…' : 'Abrir sesión' }}
       </button>
+
+      @if (isLocked()) {
+        <button class="btn ghost" type="button" [disabled]="isBusy()" (click)="exitKioskMode()">
+          Salir del modo kiosko
+        </button>
+      }
     </section>
   } @else {
     <section class="live">

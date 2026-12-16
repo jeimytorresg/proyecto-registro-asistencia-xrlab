@@ -1,14 +1,16 @@
-export const environment = {
+import type { AppEnvironment } from './app-environment';
+
+export const environment: AppEnvironment = {
   production: false,
-apiBaseUrl: 'http://127.0.0.1:5001/xrlab-dev/us-central1/xrlabApi/api',
-useAuthEmulator: true,
-authEmulatorUrl: 'http://127.0.0.1:9099',
-  firebase: {
-    apiKey: 'AIzaSyBjfEgEJcz4jKDhf-ZkU7VjtAfMa5n7-aw',
-    authDomain: 'xrlab-dev.firebaseapp.com',
-    projectId: 'xrlab-dev',
-    storageBucket: 'xrlab-dev.firebasestorage.app',
-    messagingSenderId: '177780323510',
-    appId: '1:177780323510:web:c156f2d9e488b455126217',
+  // API Nest local (`npm run api:start`). Su CORS_ORIGINS ya permite http://127.0.0.1:4300.
+  apiBaseUrl: 'http://127.0.0.1:3000/api',
+  demoLogin: {
+    // La asigna `npm run database:seed:passwords` (apps/api/scripts/seed-dev-passwords.mjs).
+    password: 'Xrlab.Dev.2026!',
+    accounts: [
+      { label: 'Administrador', email: 'admin@xrlab.test' },
+      { label: 'Docente', email: 'docente@xrlab.test' },
+      { label: 'Estudiante', email: 'estudiante@xrlab.test' },
+    ],
   },
 };

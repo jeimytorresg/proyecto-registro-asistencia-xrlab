@@ -1,0 +1,65 @@
+<div class="page notifications">
+  <header class="page-head">
+    <h1>Avisos</h1>
+    <p class="intro">
+      Entradas fuera de horario, horas que faltan en la semana y avances revisados.
+    </p>
+  </header>
+
+  <div class="toolbar">
+    <label class="toggle">
+      <input type="checkbox" [checked]="unreadOnly()" (change)="toggleUnreadOnly()" />
+      Solo sin leer
+    </label>
+    <button class="btn ghost sm" type="button" [disabled]="unread() === 0" (click)="markAllRead()">
+      Marcar todo como leído
+    </button>
+  </div>
+
+  @if (error(); as text) {
+    <app-alert kind="err" title="Algo salió mal">{{ text }}</app-alert>
+  }
+
+  @if (rows() === null) {
+    <div class="skeleton-rows" aria-hidden="true">
+      <span class="skeleton"></span><span class="skeleton"></span>
+    </div>
+  } @else if ((rows() ?? []).length === 0) {
+    <app-empty-state
+      [icon]="icons.empty"
+      [title]="unreadOnly() ? 'No tienes avisos sin leer' : 'Todavía no tienes avisos'"
+      description="Aquí aparecerán los avisos de tu actividad en el laboratorio."
+    />
+  } @else {
+    <ul class="list" aria-label="Avisos">
+      @for (item of rows() ?? []; track item.id) {
+        <li class="item" [class.unread]="!item.readAt">
+          <button class="open" type="button" (click)="open(item)">
+            <span class="title">
+              @if (!item.readAt) {
+                <span class="dot" aria-hidden="true"></span
+                ><span class="visually-hidden">Sin leer: </span>
+              }
+              {{ item.title }}
+            </span>
+            <span class="body">{{ item.body }}</span>
+            <small class="when"
+              >{{ fmt.date(item.createdAt) }} · {{ fmt.time(item.createdAt) }}</small
+            >
+          </button>
+          @if (!item.readAt) {
+            <button class="btn ghost sm" type="button" (click)="markRead(item)">
+              Marcar leído
+            </button>
+          }
+        </li>
+      }
+    </ul>
+
+    @if (hasMore()) {
+      <button class="btn ghost more" type="button" [disabled]="loading()" (click)="load(true)">
+        {{ loading() ? 'Cargando…' : 'Ver más' }}
+      </button>
+    }
+  }
+</div>

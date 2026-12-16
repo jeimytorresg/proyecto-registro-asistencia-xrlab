@@ -148,3 +148,19 @@
 .xr-backdrop {
   background: rgb(10 37 64 / 0.55);
 }
+
+// Contador de avisos sin leer junto a "Avisos".
+.count-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  margin-left: auto;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--yellow-500);
+  color: var(--blue-900);
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  line-height: 1;
+}

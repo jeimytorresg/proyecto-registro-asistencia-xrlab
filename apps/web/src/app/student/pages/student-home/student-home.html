@@ -10,7 +10,10 @@
       @if (exitContext(); as pending) {
         <form class="stack" [formGroup]="activityForm" (ngSubmit)="submitExit()" novalidate>
           @if (fmt.time(pending.entryAt); as entryTime) {
-            <p class="entered">Entraste a las <strong>{{ entryTime }}</strong>.</p>
+            <p class="entered">
+              Entraste a las <strong>{{ entryTime }}</strong
+              >.
+            </p>
           }
 
           <div class="field">
@@ -24,49 +27,35 @@
               [attr.aria-describedby]="activitiesInvalid() ? 'activities-error' : 'activities-hint'"
             ></textarea>
             @if (activitiesInvalid()) {
-              <span class="error" id="activities-error">Escribe al menos una actividad para registrar tu salida.</span>
+              <span class="error" id="activities-error"
+                >Escribe al menos una actividad para registrar tu salida.</span
+              >
             } @else {
               <span class="hint" id="activities-hint">Una actividad por línea.</span>
             }
           </div>
 
           <div class="actions">
-            <button class="btn" type="submit" [disabled]="isSubmitting()" [attr.aria-busy]="isSubmitting()">
+            <button
+              class="btn"
+              type="submit"
+              [disabled]="isSubmitting()"
+              [attr.aria-busy]="isSubmitting()"
+            >
               {{ isSubmitting() ? 'Registrando salida…' : 'Confirmar salida' }}
             </button>
-            <button class="btn ghost" type="button" [disabled]="isSubmitting()" (click)="resetExitFlow()">
+            <button
+              class="btn ghost"
+              type="button"
+              [disabled]="isSubmitting()"
+              (click)="resetExitFlow()"
+            >
               Escanear otro QR
             </button>
           </div>
         </form>
       } @else {
-        <div class="camera" [class.on]="cameraActive()">
-          <video #videoPreview muted playsinline aria-label="Vista de la cámara"></video>
-
-          @if (cameraActive()) {
-            <svg class="finder" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-              <path d="M16 34V20a4 4 0 0 1 4-4h14" />
-              <path d="M66 16h14a4 4 0 0 1 4 4v14" />
-              <path d="M84 66v14a4 4 0 0 1-4 4H66" />
-              <path d="M34 84H20a4 4 0 0 1-4-4V66" />
-            </svg>
-          } @else {
-            <div class="idle">
-              <app-icon [icon]="icons.camera" [size]="44" />
-              <button class="btn" type="button" [disabled]="isSubmitting()" (click)="startScanner()">
-                Activar cámara
-              </button>
-            </div>
-          }
-
-          @if (isSubmitting()) {
-            <div class="busy" role="status">Validando QR…</div>
-          }
-        </div>
-
-        @if (cameraActive()) {
-          <button class="btn ghost stop" type="button" (click)="stopScanner()">Detener cámara</button>
-        }
+        <app-qr-scanner-panel [busy]="isSubmitting()" (tokenScanned)="onTokenScanned($event)" />
       }
 
       @if (showDevTools) {
@@ -82,7 +71,9 @@
                 placeholder="Pega aquí el token copiado desde el kiosko"
               ></textarea>
             </div>
-            <button class="btn secondary sm" type="submit" [disabled]="isSubmitting()">Enviar token</button>
+            <button class="btn secondary sm" type="submit" [disabled]="isSubmitting()">
+              Enviar token
+            </button>
           </form>
         </details>
       }
@@ -96,7 +87,10 @@
       @if (exitContext()) {
         <p>Cuéntanos qué hiciste para cerrar tu visita al laboratorio.</p>
       } @else {
-        <p>Escanea el QR del kiosko para registrar tu entrada. Al terminar, vuelve a escanearlo para registrar tu salida.</p>
+        <p>
+          Escanea el QR del kiosko para registrar tu entrada. Al terminar, vuelve a escanearlo para
+          registrar tu salida.
+        </p>
       }
     </div>
   </aside>
@@ -111,7 +105,8 @@
         @if (fmt.time(scan.entryAt); as entryTime) {
           <p>Quedó anotada a las {{ entryTime }}.</p>
         }
-        <small>Cerrando tu sesión…</small>
+        <small>Ya puedes cerrar esta pestaña.</small>
+        <button class="btn ghost sm" type="button" (click)="resetExitFlow()">Listo</button>
       </div>
     </div>
   }
@@ -130,7 +125,8 @@
           }
         </ul>
       }
-      <small>Cerrando tu sesión…</small>
+      <small>Ya puedes cerrar esta pestaña.</small>
+      <button class="btn ghost sm" type="button" (click)="resetExitFlow()">Listo</button>
     </div>
   </div>
 }

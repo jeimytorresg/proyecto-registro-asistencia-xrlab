@@ -1,0 +1,77 @@
+@if (support.warning; as warning) {
+  <app-alert kind="warn" title="Ojo con el navegador">{{ warning }}</app-alert>
+}
+
+@if (error(); as text) {
+  <app-alert kind="err" title="No se pudo usar la cámara">{{ text }}</app-alert>
+}
+
+<div class="camera" [class.on]="active()">
+  <video #videoPreview muted playsinline aria-label="Vista de la cámara"></video>
+
+  @if (active()) {
+    <svg class="finder" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+      <path d="M16 34V20a4 4 0 0 1 4-4h14" />
+      <path d="M66 16h14a4 4 0 0 1 4 4v14" />
+      <path d="M84 66v14a4 4 0 0 1-4 4H66" />
+      <path d="M34 84H20a4 4 0 0 1-4-4V66" />
+    </svg>
+  } @else {
+    <div class="idle">
+      <app-icon [icon]="icons.camera" [size]="44" />
+      @if (support.canUseCamera) {
+        <button
+          class="btn"
+          type="button"
+          [disabled]="busy() || starting()"
+          [attr.aria-busy]="starting()"
+          (click)="start()"
+        >
+          {{ starting() ? 'Abriendo cámara…' : 'Activar cámara' }}
+        </button>
+      }
+    </div>
+  }
+
+  @if (busy() || readingPhoto()) {
+    <div class="busy" role="status">
+      {{ readingPhoto() ? 'Leyendo la foto…' : 'Validando QR…' }}
+    </div>
+  }
+</div>
+
+@if (hint(); as text) {
+  <p class="hint" role="status">{{ text }}</p>
+}
+
+<div class="tools">
+  @if (active()) {
+    <button class="btn ghost" type="button" (click)="stop()">Detener cámara</button>
+    @if (cameras().length > 1) {
+      <button
+        class="btn ghost"
+        type="button"
+        [disabled]="busy() || starting()"
+        [attr.aria-busy]="starting()"
+        (click)="switchCamera()"
+      >
+        <app-icon [icon]="icons.switchCamera" [size]="18" /> Cambiar cámara
+      </button>
+    }
+  }
+
+  <label class="btn ghost photo" [class.disabled]="busy() || readingPhoto()">
+    <app-icon [icon]="icons.photo" [size]="18" /> Leer desde una foto
+    <input
+      type="file"
+      accept="image/*"
+      [disabled]="busy() || readingPhoto()"
+      (change)="readPhoto($event)"
+    />
+  </label>
+</div>
+
+<p class="photo-note">
+  Si usas una foto, tómala al momento: el QR del kiosko cambia cada pocos segundos y una captura
+  vieja ya no sirve.
+</p>

@@ -21,6 +21,12 @@ export interface AuthSession {
   profile: UserProfile;
 }
 
+export interface SessionTokens {
+  accessToken: string;
+  expiresIn: number;
+  user: UserProfile;
+}
+
 export interface ApiSuccess<T> {
   ok: true;
   data: T;
