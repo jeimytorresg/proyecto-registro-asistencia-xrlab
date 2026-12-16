@@ -30,5 +30,6 @@ import { TeachersService } from './teachers.service';
     StudentsService,
     TeachersService,
   ],
+  exports: [AdminAccessService],
 })
 export class AdminModule {}
