@@ -6,45 +6,55 @@ acceso a Firebase, Neon y Vercel: ver "Para pasar a producción".
 
 ## Para pasar a producción (pasos del equipo, en este orden)
 
-La base de Neon es la misma que usa hoy el backend Express desplegado. Las migraciones 0004 a 0009 solo **agregan**
-columnas y tablas, así que se pueden correr antes del corte sin romper nada.
+Decisión del 2026-12-15: **no se importan los usuarios de Firebase**. Cada persona crea su contraseña en el login
+(primer ingreso). Como el primer ingreso solo pide el correo, se habilita por rol: los estudiantes en bloque
+(migración 0011), el admin a mano con su correo exacto y los docentes desde el panel. Así nadie puede adelantarse y
+reclamar una cuenta de admin o docente. Las migraciones 0004 a 0010 solo **agregan** columnas y tablas, así que se
+pueden correr antes del corte; la 0011 va después del deploy.
 
-1. **Migraciones en Neon** (cadena `-pooler`). Antes, `npm run database:install`. Después:
-   `DATABASE_URL=<neon> npm run database:migrate:auth`, luego `database:migrate:first-access`,
-   `database:migrate:firebase-hash` y `database:migrate:auth-attempts`. Si se despliega también la rama
-   `feat/horarios-y-avances`: `database:migrate:device-errors` (0008), `database:migrate:notifications` (0009) y
-   `database:migrate:schedules` (0010).
+1. **Migraciones en Neon** (cadena `-pooler`). Antes, `npm run database:install`. Después, con
+   `DATABASE_URL=<neon>`, en orden: `npm run database:migrate:auth`, `database:migrate:first-access`,
+   `database:migrate:firebase-hash`, `database:migrate:auth-attempts`, `database:migrate:device-errors` (0008),
+   `database:migrate:notifications` (0009) y `database:migrate:schedules` (0010).
 2. **Variables de entorno en Vercel** (Production). Generar los secretos con
    `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`:
    - `NODE_ENV=production`, `DATABASE_URL` (Neon `-pooler`), `PG_POOL_MAX=2`.
    - `CORS_ORIGINS=https://<dominio de Vercel>` y `APP_BASE_URL=https://<dominio de Vercel>`.
-   - `JWT_ACCESS_SECRET` y `QR_SIGNING_KEY` (mínimo 32 caracteres cada uno, distintos).
-   - `FIREBASE_HASH_SIGNER_KEY`, `FIREBASE_HASH_SALT_SEPARATOR`, `FIREBASE_HASH_ROUNDS`, `FIREBASE_HASH_MEM_COST`:
-     Firebase console → Authentication → Users → menú ⋮ → *Password hash parameters*.
-   - `RESEND_API_KEY` y `MAIL_FROM` son opcionales (el primer ingreso no usa correo). Para los avisos por correo de
-     `feat/horarios-y-avances` sí hacen falta, con `MAIL_FROM` en un dominio verificado en Resend: con
-     `onboarding@resend.dev` Resend solo entrega al correo dueño de la cuenta. Sin `RESEND_API_KEY` los correos
-     quedan como `SKIPPED` y no se reenvían al configurarla después; los avisos del panel funcionan igual.
-   - `CRON_SECRET` (mínimo 32 caracteres, se genera igual que los otros secretos): Vercel Cron lo manda al llamar a
-     `/api/jobs/daily` todos los días a las 06:00 UTC (`vercel.json`). Sin él, el job responde 503 y no corre.
-     `MAIL_DAILY_LIMIT` (por defecto 90) es el tope de correos por día; lo que pase queda en cola para el día siguiente.
-     Para probarlo sin esperar al cron: `POST /api/admin/jobs/daily` con sesión de admin, y ver el resultado en
-     `GET /api/admin/jobs/last-runs`.
+   - `JWT_ACCESS_SECRET`, `QR_SIGNING_KEY` y `CRON_SECRET` (mínimo 32 caracteres cada uno, distintos).
+     `CRON_SECRET` lo manda Vercel Cron al llamar a `/api/jobs/daily` todos los días a las 06:00 UTC; sin él, el
+     job responde 503. Para probarlo sin esperar: `POST /api/admin/jobs/daily` con sesión de admin.
+   - Opcionales: `RESEND_API_KEY` y `MAIL_FROM` (dominio verificado en Resend) para los avisos por correo; sin ellos
+     los correos quedan `SKIPPED` y los avisos del panel funcionan igual. `MAIL_DAILY_LIMIT` (por defecto 90).
+     `QR_TOKEN_TTL_SECONDS` (por defecto 30) si los teléfonos tardan en abrir el enlace del QR.
    - Quitar `FIREBASE_SERVICE_ACCOUNT_KEY` y cualquier otra variable de Firebase.
-3. **Exportar e importar usuarios** justo antes de desplegar (así nadie alcanza a cambiar su contraseña en medio):
-   - `firebase auth:export firebase-users.json --format=json --project xrlab-asistencia-2f3e3`
-   - `cd apps/api && npm ci && npm run build`
-   - `DATABASE_URL=<neon> node dist/cli/import-firebase-users.js ../../firebase-users.json` (modo prueba: revisar
-     el resumen) y luego lo mismo con `--apply`.
-   - **Borrar `firebase-users.json`**: contiene los hashes de contraseñas (está en `.gitignore`).
-4. **Merge de la rama a `main`** (PR #1, `feat/horarios-y-avances`; `origin` es el repo de jeimytorresg). Vercel
+3. **Merge de la rama a `main`** (PR #1, `feat/horarios-y-avances`; `origin` es el repo de jeimytorresg). Vercel
    despliega solo.
-5. **Probar en producción**: login de una cuenta existente con su contraseña de siempre, primer ingreso de una
-   cuenta nueva creada desde el panel, restablecer acceso, kiosko (QR) y exportar Excel.
+4. **Justo después del deploy**, en este orden:
+   - En la consola SQL de Neon, habilitar solo la cuenta del admin y entrar **en seguida** a crear su contraseña:
+     `update users_profiles set first_access_enabled = true where email = '<correo del admin>' and role = 'ADMIN' and password_hash is null;`
+   - `DATABASE_URL=<neon> npm run database:migrate:first-access-existing` (0011): primer ingreso para los
+     estudiantes que aún no tienen contraseña. Avisar al curso que la primera vez cada quien crea su contraseña.
+   - Docentes: desde el panel, **Restablecer acceso** a cada docente cuando vaya a entrar, y que entre en seguida.
+5. **Probar en producción**: primer ingreso, kiosko (abrir, QR, salir con contraseña), registro escaneando el QR
+   con la cámara del teléfono, restablecer acceso y exportar Excel.
 6. Cuando todo funcione: desactivar Firebase Authentication y borrar la Function `xrlabApi` en la consola.
 
-Quien no pueda entrar después del corte (cuenta creada en el sistema viejo entre el export y el despliegue, o que no
-estaba en el export) se resuelve desde el panel con **Restablecer acceso**: la persona crea su contraseña en el login.
+## Sesión, QR como enlace y bloqueo del kiosko (2026-12-15)
+
+- **Sesión larga:** el refresh token vive en una cookie `xrlab_refresh` (HttpOnly, SameSite=Lax,
+  Path=/api/auth, Secure en producción) que dura `REFRESH_TTL_DAYS` (30) días y se renueva con cada uso. El
+  frontend no guarda tokens en el storage: al abrir la app pide `/api/auth/refresh` y la cookie hace el resto.
+  Funciona igual en Safari de iPhone, que borra el storage accesible por script tras días sin uso.
+- **QR como enlace:** el kiosko muestra `<origen>/registrar#t=<token>`. El token va en el fragmento, que no llega a
+  los logs del servidor. Con la cámara del teléfono se abre el navegador y, si hay sesión, se registra la entrada
+  sin más pasos; si no, se inicia sesión y el registro sigue solo. El escáner de la app acepta el enlace o el token
+  suelto. La pantalla del estudiante ya no cierra la sesión después de registrar. El QR vence a los 30 s: si el
+  estudiante tiene que iniciar sesión primero, puede que deba escanear otra vez (después la sesión dura 30 días).
+  Varias pestañas renuevan la sesión de a una (Web Locks), para que no se pisen la cookie.
+- **Bloqueo del kiosko:** al abrir el kiosko, el dispositivo queda bloqueado (`localStorage`): cualquier ruta del
+  panel devuelve a `/kiosk` hasta que alguien escriba la contraseña de la cuenta que lo abrió
+  (`POST /api/auth/verify-password`, cuenta en el límite de intentos del login). Cerrar el kiosko o salir de él
+  pide la contraseña.
 
 ## Probar en local (navegador)
 
