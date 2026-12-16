@@ -1,5 +1,7 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import { ApiError } from '../common/api-error';
 import { RequestId } from '../common/request-id.decorator';
 import { ResponseMessage } from '../common/response-message.decorator';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
@@ -17,10 +19,21 @@ import {
   refreshSchema,
   type SetPasswordDto,
   setPasswordSchema,
+  type VerifyPasswordDto,
+  verifyPasswordSchema,
 } from './auth.schemas';
-import { AuthService, type SessionTokens } from './auth.service';
+import { AuthService, INVALID_REFRESH, type SessionTokens } from './auth.service';
 import { type AccessStatus, FirstAccessService } from './first-access.service';
 import type { AuthenticatedUser } from './jwt-auth.guard';
+import { RefreshCookie } from './refresh-cookie';
+
+export type SessionResponse = Omit<SessionTokens, 'refreshToken'>;
+
+const REFRESH_THROTTLE = { default: { limit: 120, ttl: 60_000 } };
+
+function isInvalidRefresh(error: unknown): boolean {
+  return error instanceof ApiError && error.code === INVALID_REFRESH().code;
+}
 
 /**
  * Por IP y por instancia (en serverless cada instancia cuenta aparte). Un aula detrás de una misma IP no debe
@@ -36,31 +49,84 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly firstAccess: FirstAccessService,
+    private readonly cookies: RefreshCookie,
   ) {}
+
+  private startSession(response: Response, session: SessionTokens): SessionResponse {
+    this.cookies.write(response, session.refreshToken);
+
+    return { accessToken: session.accessToken, expiresIn: session.expiresIn, user: session.user };
+  }
 
   @Post('login')
   @HttpCode(200)
   @Throttle(LOGIN_THROTTLE)
   @ResponseMessage('Sesión iniciada.')
-  login(@Body(new ZodBodyPipe(loginSchema)) body: LoginDto): Promise<SessionTokens> {
-    return this.auth.login(body.email, body.password);
+  async login(
+    @Body(new ZodBodyPipe(loginSchema)) body: LoginDto,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<SessionResponse> {
+    return this.startSession(response, await this.auth.login(body.email, body.password));
   }
 
   @Post('refresh')
   @HttpCode(200)
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Throttle(REFRESH_THROTTLE)
   @ResponseMessage('Sesión renovada.')
-  refresh(@Body(new ZodBodyPipe(refreshSchema)) body: RefreshDto): Promise<SessionTokens> {
-    return this.auth.refresh(body.refreshToken);
+  async refresh(
+    @Body(new ZodBodyPipe(refreshSchema)) body: RefreshDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<SessionResponse> {
+    const refreshToken = this.cookies.read(request) ?? body?.refreshToken;
+
+    if (!refreshToken) {
+      this.cookies.clear(response);
+      throw INVALID_REFRESH();
+    }
+
+    try {
+      return this.startSession(response, await this.auth.refresh(refreshToken));
+    } catch (error) {
+      if (isInvalidRefresh(error)) {
+        this.cookies.clear(response);
+      }
+
+      throw error;
+    }
   }
 
   @Post('logout')
   @HttpCode(200)
   @ResponseMessage('Sesión cerrada.')
-  async logout(@Body(new ZodBodyPipe(refreshSchema)) body: RefreshDto): Promise<null> {
-    await this.auth.logout(body.refreshToken);
+  async logout(
+    @Body(new ZodBodyPipe(refreshSchema)) body: RefreshDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<null> {
+    const refreshToken = this.cookies.read(request) ?? body?.refreshToken;
+
+    this.cookies.clear(response);
+
+    if (refreshToken) {
+      await this.auth.logout(refreshToken);
+    }
 
     return null;
+  }
+
+  @Post('verify-password')
+  @HttpCode(200)
+  @Auth()
+  @Throttle(LOGIN_THROTTLE)
+  @ResponseMessage('Contraseña verificada.')
+  async verifyPassword(
+    @Body(new ZodBodyPipe(verifyPasswordSchema)) body: VerifyPasswordDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ verified: true }> {
+    await this.auth.verifyCurrentPassword(user.id, user.email, body.password);
+
+    return { verified: true };
   }
 
   @Post('set-password')

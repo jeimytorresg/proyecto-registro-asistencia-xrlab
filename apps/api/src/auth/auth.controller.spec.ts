@@ -1,9 +1,18 @@
+import type { Request, Response } from 'express';
+import { ApiError } from '../common/api-error';
 import type { AuthService, SessionTokens } from './auth.service';
 import { AuthController } from './auth.controller';
 import type { FirstAccessService } from './first-access.service';
 import type { AuthenticatedUser } from './jwt-auth.guard';
+import type { RefreshCookie } from './refresh-cookie';
 
-const tokens = { accessToken: 'acc', refreshToken: 'ref' } as unknown as SessionTokens;
+const tokens = { accessToken: 'acc', refreshToken: 'ref', expiresIn: 900, user: { id: 'u-1' } } as unknown as SessionTokens;
+const sessionBody = { accessToken: 'acc', expiresIn: 900, user: { id: 'u-1' } };
+const response = {} as Response;
+
+function requestWithCookie(cookieToken: string | null): Request {
+  return { cookieToken } as unknown as Request;
+}
 
 const user: AuthenticatedUser = {
   id: 'u-1',
@@ -28,36 +37,111 @@ function buildController() {
     logout: jest.fn().mockResolvedValue(undefined),
     setPassword: jest.fn().mockResolvedValue(undefined),
     forgotPassword: jest.fn().mockResolvedValue(undefined),
+    verifyCurrentPassword: jest.fn().mockResolvedValue(undefined),
   };
   const firstAccess = {
     status: jest.fn().mockResolvedValue('FIRST_ACCESS'),
     complete: jest.fn().mockResolvedValue({ email: 'ana@xrlab.test' }),
   };
-  const controller = new AuthController(auth as unknown as AuthService, firstAccess as unknown as FirstAccessService);
+  const cookies = {
+    read: jest.fn((request: { cookieToken: string | null }) => request.cookieToken),
+    write: jest.fn(),
+    clear: jest.fn(),
+  };
+  const controller = new AuthController(
+    auth as unknown as AuthService,
+    firstAccess as unknown as FirstAccessService,
+    cookies as unknown as RefreshCookie,
+  );
 
-  return { controller, auth, firstAccess };
+  return { controller, auth, firstAccess, cookies };
 }
 
 describe('AuthController', () => {
-  it('login delega con correo y contraseña y devuelve los tokens', async () => {
-    const { controller, auth } = buildController();
+  it('login guarda el refresh token en la cookie y no lo devuelve en el body', async () => {
+    const { controller, auth, cookies } = buildController();
 
-    await expect(controller.login({ email: 'ana@xrlab.test', password: 'Secreta123' })).resolves.toBe(tokens);
+    await expect(controller.login({ email: 'ana@xrlab.test', password: 'Secreta123' }, response)).resolves.toEqual(
+      sessionBody,
+    );
     expect(auth.login).toHaveBeenCalledWith('ana@xrlab.test', 'Secreta123');
+    expect(cookies.write).toHaveBeenCalledWith(response, 'ref');
   });
 
-  it('refresh delega con el refresh token', async () => {
-    const { controller, auth } = buildController();
+  it('refresh usa la cookie antes que el body y rota la cookie', async () => {
+    const { controller, auth, cookies } = buildController();
 
-    await expect(controller.refresh({ refreshToken: 'ref-1' })).resolves.toBe(tokens);
-    expect(auth.refresh).toHaveBeenCalledWith('ref-1');
+    await expect(
+      controller.refresh({ refreshToken: 'del-body-123456789012' }, requestWithCookie('de-cookie'), response),
+    ).resolves.toEqual(sessionBody);
+    expect(auth.refresh).toHaveBeenCalledWith('de-cookie');
+    expect(cookies.write).toHaveBeenCalledWith(response, 'ref');
   });
 
-  it('logout revoca el token y responde null', async () => {
+  it('refresh usa el refresh token del body si no hay cookie', async () => {
     const { controller, auth } = buildController();
 
-    await expect(controller.logout({ refreshToken: 'ref-1' })).resolves.toBeNull();
-    expect(auth.logout).toHaveBeenCalledWith('ref-1');
+    await controller.refresh({ refreshToken: 'del-body-123456789012' }, requestWithCookie(null), response);
+
+    expect(auth.refresh).toHaveBeenCalledWith('del-body-123456789012');
+  });
+
+  it('refresh sin cookie ni body responde AUTH_INVALID_TOKEN y limpia la cookie', async () => {
+    const { controller, auth, cookies } = buildController();
+
+    await expect(controller.refresh(undefined, requestWithCookie(null), response)).rejects.toMatchObject({ code: 'AUTH_INVALID_TOKEN' });
+    expect(auth.refresh).not.toHaveBeenCalled();
+    expect(cookies.clear).toHaveBeenCalledWith(response);
+  });
+
+  it('refresh rechazado limpia la cookie y propaga el error', async () => {
+    const { controller, auth, cookies } = buildController();
+    const rejection = new ApiError(401, 'AUTH_INVALID_TOKEN', 'expiró');
+    auth.refresh.mockRejectedValueOnce(rejection);
+
+    await expect(controller.refresh(undefined, requestWithCookie('vieja'), response)).rejects.toBe(rejection);
+    expect(cookies.clear).toHaveBeenCalledWith(response);
+    expect(cookies.write).not.toHaveBeenCalled();
+  });
+
+  it('una falla pasajera al renovar conserva la cookie para reintentar', async () => {
+    const { controller, auth, cookies } = buildController();
+    const outage = new Error('connection timeout');
+    auth.refresh.mockRejectedValueOnce(outage);
+
+    await expect(controller.refresh(undefined, requestWithCookie('vigente'), response)).rejects.toBe(outage);
+    expect(cookies.clear).not.toHaveBeenCalled();
+  });
+
+  it('logout revoca el token de la cookie, la limpia y responde null', async () => {
+    const { controller, auth, cookies } = buildController();
+
+    await expect(controller.logout(undefined, requestWithCookie('de-cookie'), response)).resolves.toBeNull();
+    expect(auth.logout).toHaveBeenCalledWith('de-cookie');
+    expect(cookies.clear).toHaveBeenCalledWith(response);
+  });
+
+  it('logout usa el body si no hay cookie', async () => {
+    const { controller, auth } = buildController();
+
+    await controller.logout({ refreshToken: 'del-body-123456789012' }, requestWithCookie(null), response);
+
+    expect(auth.logout).toHaveBeenCalledWith('del-body-123456789012');
+  });
+
+  it('logout sin token solo limpia la cookie', async () => {
+    const { controller, auth, cookies } = buildController();
+
+    await expect(controller.logout(undefined, requestWithCookie(null), response)).resolves.toBeNull();
+    expect(auth.logout).not.toHaveBeenCalled();
+    expect(cookies.clear).toHaveBeenCalledWith(response);
+  });
+
+  it('verifyPassword verifica con el id y el correo de la sesión', async () => {
+    const { controller, auth } = buildController();
+
+    await expect(controller.verifyPassword({ password: 'Secreta123' }, user)).resolves.toEqual({ verified: true });
+    expect(auth.verifyCurrentPassword).toHaveBeenCalledWith('u-1', 'ana@xrlab.test', 'Secreta123');
   });
 
   it('setPassword delega con token y contraseña y responde null', async () => {

@@ -127,6 +127,42 @@ describe('API (e2e)', () => {
       expect(response.body).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
     });
 
+    it('POST /api/auth/refresh sin cookie responde 401 AUTH_INVALID_TOKEN y borra la cookie de sesión', async () => {
+      const response = await request(app.getHttpServer()).post('/api/auth/refresh').expect(401);
+      const setCookie = String(response.headers['set-cookie']);
+
+      expect(response.body).toMatchObject({ ok: false, error: { code: 'AUTH_INVALID_TOKEN' } });
+      expect(setCookie).toContain('xrlab_refresh=;');
+      expect(setCookie).toContain('Path=/api/auth');
+      expect(setCookie).toContain('HttpOnly');
+      expect(setCookie).toContain('SameSite=Lax');
+    });
+
+    it('POST /api/auth/logout sin cookie responde 200 y borra la cookie de sesión', async () => {
+      const response = await request(app.getHttpServer()).post('/api/auth/logout').expect(200);
+
+      expect(response.body).toMatchObject({ ok: true, data: null });
+      expect(String(response.headers['set-cookie'])).toContain('xrlab_refresh=;');
+    });
+
+    it('POST /api/auth/verify-password sin sesión responde 401 AUTH_REQUIRED', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/api/auth/verify-password')
+        .send({ password: 'cualquiera' })
+        .expect(401);
+
+      expect(response.body).toMatchObject({ ok: false, error: { code: 'AUTH_REQUIRED' } });
+    });
+
+    it('CORS permite credenciales para que el navegador envíe la cookie de sesión', async () => {
+      const response = await request(app.getHttpServer())
+        .options('/api/auth/refresh')
+        .set('Origin', 'http://allowed.test')
+        .set('Access-Control-Request-Method', 'POST');
+
+      expect(response.headers['access-control-allow-credentials']).toBe('true');
+    });
+
     it('POST /api/auth/set-password rechaza contraseñas de menos de 10 caracteres', async () => {
       const response = await request(app.getHttpServer())
         .post('/api/auth/set-password')

@@ -23,8 +23,10 @@ export interface SessionTokens {
 const INVALID_CREDENTIALS = (): ApiError =>
   new ApiError(401, 'AUTH_INVALID_CREDENTIALS', 'Correo o contraseña incorrectos.');
 
-const INVALID_REFRESH = (): ApiError =>
+export const INVALID_REFRESH = (): ApiError =>
   new ApiError(401, 'AUTH_INVALID_TOKEN', 'La sesión no es válida o expiró. Inicie sesión de nuevo.');
+
+const INVALID_PASSWORD = (): ApiError => new ApiError(400, 'INVALID_PASSWORD', 'La contraseña no es correcta.');
 
 const TOO_MANY_ATTEMPTS = (): ApiError =>
   new ApiError(
@@ -82,6 +84,22 @@ export class AuthService {
     await this.users.touchLastLogin(user.id);
 
     return this.issueSession(user);
+  }
+
+  async verifyCurrentPassword(userId: string, email: string, password: string): Promise<void> {
+    if (await this.attempts.isBlocked(email)) {
+      throw TOO_MANY_ATTEMPTS();
+    }
+
+    const user = await this.users.findById(userId);
+    const valid = user?.active ? await this.verifyPassword(user, password) : await this.passwords.verifyDummy(password);
+
+    if (!valid) {
+      await this.attempts.recordFailure(email);
+      throw INVALID_PASSWORD();
+    }
+
+    await this.attempts.clear(email);
   }
 
   /** Rota el refresh token. Si llega uno ya rotado se asume robo y se revoca toda su familia. */

@@ -1,8 +1,28 @@
-import { firstAccessSchema, setPasswordSchema } from './auth.schemas';
+import { firstAccessSchema, refreshSchema, setPasswordSchema, verifyPasswordSchema } from './auth.schemas';
 
 const VALID = 'Clave.Nueva1';
 
 describe('auth.schemas', () => {
+  describe('refreshSchema', () => {
+    it('acepta un body vacío o ausente porque el token viaja en la cookie', () => {
+      expect(refreshSchema.safeParse(undefined).success).toBe(true);
+      expect(refreshSchema.safeParse({}).success).toBe(true);
+    });
+
+    it('si llega un refresh token en el body, valida su largo', () => {
+      expect(refreshSchema.safeParse({ refreshToken: 'corto' }).success).toBe(false);
+      expect(refreshSchema.safeParse({ refreshToken: 'r'.repeat(43) }).success).toBe(true);
+    });
+  });
+
+  describe('verifyPasswordSchema', () => {
+    it('exige una contraseña no vacía de hasta 128 caracteres', () => {
+      expect(verifyPasswordSchema.safeParse({ password: '' }).success).toBe(false);
+      expect(verifyPasswordSchema.safeParse({ password: 'x'.repeat(129) }).success).toBe(false);
+      expect(verifyPasswordSchema.safeParse({ password: 'Clave123' }).success).toBe(true);
+    });
+  });
+
   describe('política de contraseñas', () => {
     it.each([
       ['menos de 8 caracteres', 'Abc1234', 'al menos 8'],

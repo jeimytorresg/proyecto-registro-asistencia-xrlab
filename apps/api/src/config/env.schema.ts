@@ -26,7 +26,7 @@ const envSchema = z
     // Vercel Cron la envía como `Authorization: Bearer`. Sin ella, /api/jobs/daily responde 503.
     CRON_SECRET: z.string().min(32, 'CRON_SECRET debe tener al menos 32 caracteres').optional(),
     QR_SIGNING_KEY: z.string().min(32, 'QR_SIGNING_KEY debe tener al menos 32 caracteres'),
-    QR_TOKEN_TTL_SECONDS: z.coerce.number().int().min(1).default(15),
+    QR_TOKEN_TTL_SECONDS: z.coerce.number().int().min(1).default(30),
     QR_BATCH_SECONDS: z.coerce.number().int().min(1).default(60),
     QR_ROTATE_SECONDS: z.coerce.number().int().min(1).default(10),
     APP_TIMEZONE: z.string().min(1).default('America/Guayaquil'),

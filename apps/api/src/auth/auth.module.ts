@@ -11,6 +11,7 @@ import { JwtAuthGuard } from './jwt-auth.guard';
 import { LoginAttemptsService } from './login-attempts.service';
 import { MailModule } from '../mail/mail.module';
 import { PasswordService } from './password.service';
+import { RefreshCookie } from './refresh-cookie';
 import { TokenService } from './token.service';
 import { UsersRepository } from './users.repository';
 
@@ -35,6 +36,7 @@ import { UsersRepository } from './users.repository';
     JwtAuthGuard,
     LoginAttemptsService,
     PasswordService,
+    RefreshCookie,
     TokenService,
     UsersRepository,
   ],

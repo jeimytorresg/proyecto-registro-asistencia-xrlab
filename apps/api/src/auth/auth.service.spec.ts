@@ -190,6 +190,56 @@ describe('AuthService', () => {
     });
   });
 
+  describe('verifyCurrentPassword', () => {
+    it('acepta la contraseña de la cuenta y borra el contador de fallos', async () => {
+      users.findById.mockResolvedValue(buildUser({ passwordHash: storedHash }));
+
+      await expect(
+        service.verifyCurrentPassword('user-1', 'ana@xrlab.test', 'contraseña-correcta-1'),
+      ).resolves.toBeUndefined();
+      expect(users.findById).toHaveBeenCalledWith('user-1');
+      expect(attempts.clear).toHaveBeenCalledWith('ana@xrlab.test');
+      expect(tokensRepo.createRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('una contraseña incorrecta responde 400 INVALID_PASSWORD y suma un fallo', async () => {
+      users.findById.mockResolvedValue(buildUser({ passwordHash: storedHash }));
+
+      const error = await service
+        .verifyCurrentPassword('user-1', 'ana@xrlab.test', 'otra-contraseña-1')
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).code).toBe('INVALID_PASSWORD');
+      expect((error as ApiError).getStatus()).toBe(400);
+      expect(attempts.recordFailure).toHaveBeenCalledWith('ana@xrlab.test');
+      expect(attempts.clear).not.toHaveBeenCalled();
+    });
+
+    it('con la cuenta bloqueada responde 429 sin verificar', async () => {
+      attempts.isBlocked.mockResolvedValue(true);
+
+      await expect(
+        service.verifyCurrentPassword('user-1', 'ana@xrlab.test', 'contraseña-correcta-1'),
+      ).rejects.toMatchObject({ code: 'AUTH_TOO_MANY_ATTEMPTS' });
+      expect(users.findById).not.toHaveBeenCalled();
+    });
+
+    it('una cuenta inactiva o inexistente no se verifica', async () => {
+      users.findById.mockResolvedValue(buildUser({ passwordHash: storedHash, active: false }));
+
+      await expect(
+        service.verifyCurrentPassword('user-1', 'ana@xrlab.test', 'contraseña-correcta-1'),
+      ).rejects.toMatchObject({ code: 'INVALID_PASSWORD' });
+
+      users.findById.mockResolvedValue(null);
+
+      await expect(
+        service.verifyCurrentPassword('user-1', 'ana@xrlab.test', 'contraseña-correcta-1'),
+      ).rejects.toMatchObject({ code: 'INVALID_PASSWORD' });
+    });
+  });
+
   describe('login con contraseña migrada de Firebase', () => {
     const migrated = (): UserWithCredentials =>
       buildUser({ passwordHash: null, legacyPassword: { hash: FIREBASE_VECTOR.hash, salt: FIREBASE_VECTOR.salt } });

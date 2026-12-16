@@ -29,6 +29,7 @@ export function configureApp(app: NestExpressApplication): void {
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', REQUEST_ID_HEADER],
     exposedHeaders: [REQUEST_ID_HEADER],
+    credentials: true,
     maxAge: CORS_PREFLIGHT_MAX_AGE_SECONDS,
   });
   app.useBodyParser('json', { limit: JSON_BODY_LIMIT });

@@ -17,6 +17,8 @@ describe('validateEnv', () => {
       PG_POOL_MAX: 5,
       THROTTLE_TTL_MS: 60_000,
       THROTTLE_LIMIT: 100,
+      QR_TOKEN_TTL_SECONDS: 30,
+      REFRESH_TTL_DAYS: 30,
     });
     expect(env.CORS_ORIGINS).toEqual(['http://127.0.0.1:4300', 'http://localhost:4300']);
   });

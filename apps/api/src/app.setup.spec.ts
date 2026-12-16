@@ -46,7 +46,7 @@ describe('configureApp', () => {
     configureApp(app as unknown as NestExpressApplication);
 
     expect(app.enableCors).toHaveBeenCalledWith(
-      expect.objectContaining({ origin: ['https://app.xrlab.test'], maxAge: 600 }),
+      expect.objectContaining({ origin: ['https://app.xrlab.test'], credentials: true, maxAge: 600 }),
     );
     expect(app.useBodyParser).toHaveBeenCalledWith('json', { limit: '300kb' });
     expect(app.setGlobalPrefix).toHaveBeenCalledWith('api');
