@@ -103,10 +103,12 @@ export class QrTokenService {
       params.requestedBatchSeconds && params.requestedBatchSeconds > 0 ? params.requestedBatchSeconds : maxBatchSeconds;
     const batchSeconds = Math.min(Math.max(requested, rotateEverySeconds), maxBatchSeconds);
     const tokenCount = Math.ceil(batchSeconds / rotateEverySeconds) + 1;
+    const rotateMs = rotateEverySeconds * MS_PER_SECOND;
+    const firstSeq = Math.floor(now.getTime() / rotateMs);
 
     const tokens = Array.from({ length: tokenCount }, (_unused, index) => {
-      const validFrom = new Date(now.getTime() + index * rotateEverySeconds * MS_PER_SECOND);
-      const seq = Math.floor(validFrom.getTime() / (rotateEverySeconds * MS_PER_SECOND));
+      const seq = firstSeq + index;
+      const validFrom = new Date(seq * rotateMs);
 
       return this.generateToken({
         kioskCode: params.kioskCode,

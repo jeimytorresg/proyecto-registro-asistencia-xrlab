@@ -26,6 +26,16 @@ import { KioskService } from '../../../core/services/kiosk.service';
 import { Alert, Icon, Rings } from '../../../shared/ui';
 import { KioskUnlock } from '../../components/kiosk-unlock-dialog/kiosk-unlock-dialog';
 import type { LeaveConfirmable } from '../../guards/kiosk-leave.guard';
+import {
+  estimateServerOffsetMs,
+  needsNextBatch,
+  pickTokenForWindow,
+  retryDelayMs,
+  windowProgress,
+} from '../../qr-rotation';
+
+const DEFAULT_ROTATE_SECONDS = 10;
+const MS_PER_SECOND = 1000;
 
 @Component({
   selector: 'app-kiosk-home',
@@ -75,6 +85,9 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   private rotationTimer: ReturnType<typeof setInterval> | null = null;
   private lastRenderedToken = '';
   private isRefreshingBatch = false;
+  private serverOffsetMs = 0;
+  private consecutiveBatchFailures = 0;
+  private nextBatchAttemptAtMs = 0;
 
   constructor() {
     void this.loadKiosks();
@@ -163,6 +176,8 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
       this.currentToken.set(null);
       this.currentQrDataUrl.set(null);
       this.lastRenderedToken = '';
+      this.consecutiveBatchFailures = 0;
+      this.nextBatchAttemptAtMs = 0;
       this.tokenWindow.set(null);
       this.secondsLeft.set(null);
       this.statusMessage.set('Cerraste la sesión del kiosko.');
@@ -197,26 +212,8 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   }
 
   async refreshBatch(): Promise<void> {
-    const currentSession = this.session();
-
-    if (!currentSession || this.isRefreshingBatch) {
-      return;
-    }
-
-    this.isRefreshingBatch = true;
-    this.error.set(null);
-
-    try {
-      const batch = await this.kioskService.getQrBatch(currentSession.id);
-
-      this.batch.set(batch);
-
-      await this.rotateQr();
-    } catch (error) {
-      this.error.set(this.getErrorMessage(error));
-    } finally {
-      this.isRefreshingBatch = false;
-    }
+    this.nextBatchAttemptAtMs = 0;
+    await this.fetchBatch();
   }
 
   async copyCurrentToken(): Promise<void> {
@@ -240,7 +237,8 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
 
     // Se revisa varias veces por segundo para que el QR cambie justo cuando el anillo termina.
     this.rotationTimer = setInterval(() => {
-      void this.rotateQr();
+      this.prefetchBatchIfDue();
+      void this.renderCurrentToken();
     }, 250);
   }
 
@@ -251,24 +249,78 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
     }
   }
 
-  private async rotateQr(): Promise<void> {
-    await this.ensureBatchFresh();
+  private serverNowMs(): number {
+    return Date.now() + this.serverOffsetMs;
+  }
 
-    const token = this.findCurrentValidToken();
+  private rotateMs(): number {
+    return (this.batch()?.rotateEverySeconds ?? DEFAULT_ROTATE_SECONDS) * MS_PER_SECOND;
+  }
+
+  private prefetchBatchIfDue(): void {
+    if (!this.session() || this.isRefreshingBatch || Date.now() < this.nextBatchAttemptAtMs) {
+      return;
+    }
+
+    if (needsNextBatch(this.batch()?.tokens ?? [], this.serverNowMs(), this.rotateMs())) {
+      void this.fetchBatch();
+    }
+  }
+
+  private async fetchBatch(): Promise<void> {
+    const currentSession = this.session();
+
+    if (!currentSession || this.isRefreshingBatch) {
+      return;
+    }
+
+    this.isRefreshingBatch = true;
+    const requestStartedAtMs = Date.now();
+
+    try {
+      const batch = await this.kioskService.getQrBatch(currentSession.id);
+
+      if (this.session()?.id !== currentSession.id) {
+        return;
+      }
+
+      this.serverOffsetMs = estimateServerOffsetMs(batch.serverNow, requestStartedAtMs, Date.now());
+      this.batch.set(batch);
+      this.consecutiveBatchFailures = 0;
+      this.nextBatchAttemptAtMs = Date.now() + batch.rotateEverySeconds * MS_PER_SECOND;
+      this.error.set(null);
+    } catch (error) {
+      this.consecutiveBatchFailures += 1;
+      this.nextBatchAttemptAtMs = Date.now() + retryDelayMs(this.consecutiveBatchFailures);
+      this.error.set(this.getErrorMessage(error));
+    } finally {
+      this.isRefreshingBatch = false;
+    }
+
+    await this.renderCurrentToken();
+  }
+
+  private async renderCurrentToken(): Promise<void> {
+    if (!this.session()) {
+      return;
+    }
+
+    const serverNowMs = this.serverNowMs();
+    const rotateMs = this.rotateMs();
+    const token = pickTokenForWindow(this.batch()?.tokens ?? [], serverNowMs, rotateMs, this.currentToken());
 
     if (!token) {
       this.currentToken.set(null);
       this.currentQrDataUrl.set(null);
+      this.lastRenderedToken = '';
       this.tokenWindow.set(null);
       this.secondsLeft.set(null);
       this.statusMessage.set('Renovando el QR…');
       return;
     }
 
-    const nowMs = Date.now();
-    const rotateMs = (this.batch()?.rotateEverySeconds ?? 10) * 1000;
-    const validFromMs = Date.parse(token.validFrom);
-    this.secondsLeft.set(Math.max(0, Math.ceil((validFromMs + rotateMs - nowMs) / 1000)));
+    const progress = windowProgress(serverNowMs, rotateMs);
+    this.secondsLeft.set(progress.secondsLeft);
 
     if (token.token === this.lastRenderedToken) {
       return;
@@ -277,59 +329,20 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
     this.currentToken.set(token);
     this.lastRenderedToken = token.token;
     // El anillo dura lo que dura la ventana de rotación y arranca completo en cada QR.
-    this.tokenWindow.set({
-      jti: token.jti,
-      durationMs: rotateMs,
-      elapsedMs: Math.min(rotateMs, Math.max(0, nowMs - validFromMs)),
+    this.tokenWindow.set({ jti: token.jti, durationMs: rotateMs, elapsedMs: progress.elapsedMs });
+
+    const qrDataUrl = await QRCode.toDataURL(buildQrLink(this.pageOrigin, token.token), {
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      width: 640,
     });
 
-    this.currentQrDataUrl.set(
-      await QRCode.toDataURL(buildQrLink(this.pageOrigin, token.token), {
-        errorCorrectionLevel: 'M',
-        margin: 2,
-        width: 640,
-      }),
-    );
-
-    this.statusMessage.set('');
-  }
-
-  private async ensureBatchFresh(): Promise<void> {
-    const tokens = this.batch()?.tokens ?? [];
-
-    if (!this.session() || tokens.length === 0) {
+    if (this.lastRenderedToken !== token.token) {
       return;
     }
 
-    const lastToken = tokens[tokens.length - 1];
-    const lastExpirationMs = Date.parse(lastToken.expiresAt);
-    const nowMs = Date.now();
-
-    if (lastExpirationMs - nowMs < 20000) {
-      await this.refreshBatch();
-    }
-  }
-
-  /**
-   * El QR a mostrar es el de la ventana actual: el más reciente que ya empezó y sigue vigente.
-   * Cada token vale más tiempo (ttl) que el intervalo de rotación, así que se solapan;
-   * mostrar el más antiguo alargaba el primer QR y desfasaba la cuenta regresiva de los siguientes.
-   */
-  private findCurrentValidToken(): QrBatchToken | null {
-    const tokens = this.batch()?.tokens ?? [];
-    const nowMs = Date.now();
-    let current: QrBatchToken | null = null;
-
-    for (const token of tokens) {
-      const validFromMs = Date.parse(token.validFrom);
-      const expiresAtMs = Date.parse(token.expiresAt);
-
-      if (validFromMs <= nowMs && expiresAtMs > nowMs) {
-        current = token;
-      }
-    }
-
-    return current;
+    this.currentQrDataUrl.set(qrDataUrl);
+    this.statusMessage.set('');
   }
 
   private getErrorMessage(error: unknown): string {

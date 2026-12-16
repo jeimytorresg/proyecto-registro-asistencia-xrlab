@@ -130,6 +130,38 @@ describe('QrTokenService', () => {
       expect(batch.tokens[1]!.validFrom).toBe(new Date(NOW.getTime() + 10 * SECOND_MS).toISOString());
     });
 
+    it('alinea los tokens a la grilla de rotación aunque el lote se pida a mitad de una ventana', () => {
+      const requestedAt = new Date(NOW.getTime() + 4300);
+      jest.setSystemTime(requestedAt);
+      const rotateMs = 10 * SECOND_MS;
+
+      const batch = buildService().generateBatch({ kioskCode: 'XR-KIOSK-01', kioskSessionId: 'session-1' });
+
+      expect(batch.serverNow).toBe(requestedAt.toISOString());
+      expect(batch.tokens[0]!.validFrom).toBe(NOW.toISOString());
+      expect(batch.tokens[1]!.validFrom).toBe(new Date(NOW.getTime() + rotateMs).toISOString());
+      expect(batch.tokens[0]!.expiresAt).toBe(new Date(NOW.getTime() + 15 * SECOND_MS).toISOString());
+      expect(batch.tokens.map((token) => token.seq)).toEqual(
+        Array.from({ length: 7 }, (_unused, index) => NOW.getTime() / rotateMs + index),
+      );
+    });
+
+    it('dos lotes pedidos en momentos distintos comparten las mismas ventanas', () => {
+      const service = buildService();
+      const base = { kioskCode: 'XR-KIOSK-01', kioskSessionId: 'session-1' };
+
+      jest.setSystemTime(new Date(NOW.getTime() + 2 * SECOND_MS));
+      const first = service.generateBatch(base);
+      jest.setSystemTime(new Date(NOW.getTime() + 41 * SECOND_MS));
+      const second = service.generateBatch(base);
+
+      const firstBySeq = new Map(first.tokens.map((token) => [token.seq, token.validFrom]));
+      for (const token of second.tokens.filter((candidate) => firstBySeq.has(candidate.seq))) {
+        expect(token.validFrom).toBe(firstBySeq.get(token.seq));
+      }
+      expect(second.tokens[0]!.seq).toBe(first.tokens[4]!.seq);
+    });
+
     it('respeta batchSeconds pedido y lo limita al máximo configurado', () => {
       const service = buildService();
       const base = { kioskCode: 'XR-KIOSK-01', kioskSessionId: 'session-1' };
