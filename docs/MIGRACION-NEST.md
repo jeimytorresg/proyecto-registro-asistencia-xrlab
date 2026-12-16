@@ -12,7 +12,8 @@ columnas y tablas, así que se pueden correr antes del corte sin romper nada.
 1. **Migraciones en Neon** (cadena `-pooler`). Antes, `npm run database:install`. Después:
    `DATABASE_URL=<neon> npm run database:migrate:auth`, luego `database:migrate:first-access`,
    `database:migrate:firebase-hash` y `database:migrate:auth-attempts`. Si se despliega también la rama
-   `feat/horarios-y-avances`: `database:migrate:device-errors` (0008) y `database:migrate:notifications` (0009).
+   `feat/horarios-y-avances`: `database:migrate:device-errors` (0008), `database:migrate:notifications` (0009) y
+   `database:migrate:schedules` (0010).
 2. **Variables de entorno en Vercel** (Production). Generar los secretos con
    `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`:
    - `NODE_ENV=production`, `DATABASE_URL` (Neon `-pooler`), `PG_POOL_MAX=2`.
@@ -36,7 +37,8 @@ columnas y tablas, así que se pueden correr antes del corte sin romper nada.
    - `DATABASE_URL=<neon> node dist/cli/import-firebase-users.js ../../firebase-users.json` (modo prueba: revisar
      el resumen) y luego lo mismo con `--apply`.
    - **Borrar `firebase-users.json`**: contiene los hashes de contraseñas (está en `.gitignore`).
-4. **Merge de la rama a `main`** (por PR; `origin` es el repo de jeimytorresg). Vercel despliega solo.
+4. **Merge de la rama a `main`** (PR #1, `feat/horarios-y-avances`; `origin` es el repo de jeimytorresg). Vercel
+   despliega solo.
 5. **Probar en producción**: login de una cuenta existente con su contraseña de siempre, primer ingreso de una
    cuenta nueva creada desde el panel, restablecer acceso, kiosko (QR) y exportar Excel.
 6. Cuando todo funcione: desactivar Firebase Authentication y borrar la Function `xrlabApi` en la consola.
@@ -48,8 +50,8 @@ estaba en el export) se resuelve desde el panel con **Restablecer acceso**: la p
 
 1. Docker Desktop abierto y `npm run db:up`. Con la base local que ya existe, aplicar solo las migraciones nuevas:
    `DATABASE_URL=postgresql://xrlab:xrlab_dev@127.0.0.1:5433/xrlab npm run database:migrate:first-access`, luego
-   `database:migrate:firebase-hash`, `database:migrate:auth-attempts`, `database:migrate:device-errors` y
-   `database:migrate:notifications` (con la misma variable).
+   `database:migrate:firebase-hash`, `database:migrate:auth-attempts`, `database:migrate:device-errors`,
+   `database:migrate:notifications` y `database:migrate:schedules` (con la misma variable).
    Base nueva: `npm run database:install`, `database:migrate:all`, `database:seed`, `database:seed:users` y
    `database:seed:passwords`, todos con esa `DATABASE_URL`.
 2. Cerrar cualquier API o frontend que haya quedado abierto de antes (puertos 3000 y 4300).
