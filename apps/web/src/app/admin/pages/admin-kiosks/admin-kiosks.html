@@ -66,6 +66,9 @@
                 <td class="num" data-label="Última conexión">{{ fmt.date(kiosk.lastSeenAt) }}<small>{{ fmt.time(kiosk.lastSeenAt) }}</small></td>
                 <td data-label="Acciones">
                   <div class="row-actions">
+                    @if (kiosk.active) {
+                      <a class="btn ghost sm" routerLink="/kiosk" [queryParams]="{ codigo: kiosk.code }">Abrir kiosko</a>
+                    }
                     <button class="btn ghost sm" type="button" (click)="edit(kiosk)">Editar</button>
                     <button class="btn ghost sm destructive" type="button" (click)="deactivate(kiosk)">Desactivar</button>
                   </div>

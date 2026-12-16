@@ -6,6 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { Copy, Maximize, Minimize, Power, RefreshCw } from 'lucide-angular';
 import * as QRCode from 'qrcode';
 import { environment } from '../../../../environments/environment';
@@ -31,6 +32,10 @@ export class KioskHome implements OnDestroy {
   readonly icons = { maximize: Maximize, minimize: Minimize, refresh: RefreshCw, copy: Copy, power: Power };
 
   private readonly kioskService = inject(KioskService);
+
+  /** Kiosko a abrir: `/kiosk?codigo=XR-KIOSK-02`. Sin parámetro se usa el kiosko 01. */
+  private readonly kioskCode =
+    inject(ActivatedRoute).snapshot.queryParamMap.get('codigo')?.trim() || 'XR-KIOSK-01';
 
   readonly session = signal<KioskSessionInfo | null>(null);
   readonly batch = signal<QrBatchResponse | null>(null);
@@ -78,7 +83,7 @@ export class KioskHome implements OnDestroy {
     this.error.set(null);
 
     try {
-      const result = await this.kioskService.openSession('XR-KIOSK-01');
+      const result = await this.kioskService.openSession(this.kioskCode);
 
       this.session.set(result.session);
       this.statusMessage.set('');

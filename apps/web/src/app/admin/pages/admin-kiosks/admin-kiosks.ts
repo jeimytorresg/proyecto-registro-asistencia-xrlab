@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import type { AdminCatalogs } from '../../../core/models/admin-pc4.models';
 import { Alert, EmptyState, Confirm } from '../../../shared/ui';
 import { fmt } from '../../../shared/format';
 import { AdminPc4Service } from '../../../core/services/admin-pc4.service';
 
-@Component({ selector: 'app-admin-kiosks', imports: [ReactiveFormsModule, Alert, EmptyState], templateUrl: './admin-kiosks.html', changeDetection: ChangeDetectionStrategy.OnPush })
+@Component({ selector: 'app-admin-kiosks', imports: [ReactiveFormsModule, RouterLink, Alert, EmptyState], templateUrl: './admin-kiosks.html', changeDetection: ChangeDetectionStrategy.OnPush })
 export class AdminKiosks {
   readonly fmt = fmt;
   readonly editing = signal(false);
