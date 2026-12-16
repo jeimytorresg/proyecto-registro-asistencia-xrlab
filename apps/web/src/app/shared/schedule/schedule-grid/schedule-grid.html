@@ -1,0 +1,34 @@
+<div
+  class="grid"
+  [class.editable]="editable()"
+  [attr.role]="editable() ? null : 'img'"
+  [attr.aria-label]="editable() ? null : 'Cuadrícula del horario semanal de 09:00 a 20:00'"
+>
+  <span class="corner" aria-hidden="true"></span>
+  @for (day of days; track day.number) {
+    <span class="head" [attr.aria-hidden]="editable() ? null : 'true'" [title]="day.label">{{ day.short }}</span>
+  }
+
+  @for (hour of hours; track hour) {
+    <span class="time" aria-hidden="true">{{ hourText(hour) }}</span>
+    @for (day of days; track day.number) {
+      @let key = cellKey(day.number, hour);
+      @if (editable()) {
+        <button
+          type="button"
+          class="cell"
+          [class]="colorClass(key)"
+          [attr.aria-pressed]="cells().has(key)"
+          [attr.aria-label]="day.label + ' de ' + hourText(hour) + ' a ' + hourText(hour + 1)"
+          (pointerdown)="start($event, key)"
+          (pointerenter)="enter(key)"
+          (click)="keyboard($event, key)"
+        >
+        </button>
+      } @else {
+        <span class="cell" [class]="colorClass(key)" aria-hidden="true">
+        </span>
+      }
+    }
+  }
+</div>

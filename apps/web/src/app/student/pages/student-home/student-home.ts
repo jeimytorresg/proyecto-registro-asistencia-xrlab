@@ -15,12 +15,17 @@ import type {
   AttendanceExitResponse,
   AttendanceScanResponse,
 } from '../../../core/models/attendance.models';
+import { apiErrorCode } from '../../../core/http/api-errors';
+import type { ScheduleBlock, StudentSchedule } from '../../../core/models/schedule.models';
 import { PendingScanStore } from '../../../core/qr/pending-scan.store';
 import { extractQrToken } from '../../../core/qr/qr-link';
 import { AttendanceService } from '../../../core/services/attendance.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { ScheduleService } from '../../../core/services/schedule.service';
 import { fmt } from '../../../shared/format';
-import { Alert, Icon, Rings } from '../../../shared/ui';
+import { ScheduleForm, type ScheduleSubmission } from '../../../shared/schedule/schedule-form/schedule-form';
+import { ScheduleSummary } from '../../../shared/schedule/schedule-summary';
+import { Alert, Confirm, Icon, Rings } from '../../../shared/ui';
 import { QrScannerPanel } from '../../components/qr-scanner-panel/qr-scanner-panel';
 
 interface ExitContext {
@@ -33,7 +38,7 @@ const SCAN_ERROR = 'No se pudo procesar el QR escaneado. Inténtalo de nuevo.';
 
 @Component({
   selector: 'app-student-home',
-  imports: [ReactiveFormsModule, Alert, Icon, Rings, QrScannerPanel],
+  imports: [ReactiveFormsModule, Alert, Icon, Rings, QrScannerPanel, ScheduleForm, ScheduleSummary],
   templateUrl: './student-home.html',
   styleUrl: './student-home.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -50,6 +55,17 @@ export class StudentHome implements OnInit {
   private readonly attendanceService = inject(AttendanceService);
   private readonly fb = inject(FormBuilder);
   private readonly pendingScan = inject(PendingScanStore);
+  private readonly scheduleService = inject(ScheduleService);
+  private readonly confirm = inject(Confirm);
+
+  /** Horario declarado en el período activo; null si todavía no lo hay. */
+  readonly schedule = signal<StudentSchedule | null>(null);
+  /** Mientras sea verdadero, en lugar del escáner se pide el horario. */
+  readonly needsSchedule = signal(false);
+  readonly savingSchedule = signal(false);
+  readonly scheduleError = signal<string | null>(null);
+  readonly scheduleJustSaved = signal(false);
+  readonly periodName = signal<string | null>(null);
 
   readonly isSubmitting = signal(false);
   readonly error = signal<string | null>(null);
@@ -77,11 +93,62 @@ export class StudentHome implements OnInit {
       .subscribe(() => this.activitiesInvalid.set(false));
   }
 
-  ngOnInit(): void {
+  async ngOnInit(): Promise<void> {
+    await this.loadSchedule();
+
     const pendingToken = this.pendingScan.take();
 
-    if (pendingToken) {
+    // Con el horario pendiente, el QR de un enlace no se usa: ya habrá vencido cuando termine de llenarlo.
+    if (pendingToken && !this.needsSchedule()) {
       void this.handleScannedToken(pendingToken);
+    }
+  }
+
+  /** Si falla la consulta, la pantalla sigue con el escáner: el servidor decide si se puede registrar. */
+  private async loadSchedule(): Promise<void> {
+    try {
+      const home = await this.scheduleService.studentHome();
+
+      this.schedule.set(home.schedule);
+      this.periodName.set(home.activePeriod?.name ?? null);
+      this.needsSchedule.set(home.scheduleRequired);
+    } catch {
+      this.needsSchedule.set(false);
+    }
+  }
+
+  async saveSchedule(submission: ScheduleSubmission): Promise<void> {
+    if (this.savingSchedule()) {
+      return;
+    }
+
+    const confirmed = await this.confirm.ask({
+      title: '¿Guardar tu horario?',
+      message: 'Después solo el administrador o tu tutor podrán cambiarlo, y una sola vez por ciclo.',
+      confirmLabel: 'Guardar horario',
+    });
+
+    if (!confirmed) {
+      return;
+    }
+
+    this.savingSchedule.set(true);
+    this.scheduleError.set(null);
+
+    try {
+      this.schedule.set(await this.scheduleService.declare(submission.blocks as ScheduleBlock[]));
+      this.needsSchedule.set(false);
+      this.scheduleJustSaved.set(true);
+    } catch (error) {
+      if (apiErrorCode(error) === 'SCHEDULE_ALREADY_DECLARED') {
+        await this.loadSchedule();
+        this.needsSchedule.set(false);
+        return;
+      }
+
+      this.scheduleError.set(errorMessage(error));
+    } finally {
+      this.savingSchedule.set(false);
     }
   }
 
@@ -182,6 +249,13 @@ export class StudentHome implements OnInit {
     } catch (error) {
       // El token que falló queda bloqueado: la cámara lo sigue viendo y no debe reenviarse en bucle.
       // El kiosko lo cambia cada pocos segundos, así que el siguiente QR sí se envía.
+      if (apiErrorCode(error) === 'SCHEDULE_REQUIRED') {
+        this.scheduleError.set(null);
+        this.needsSchedule.set(true);
+        this.lastScannedToken = '';
+        return;
+      }
+
       this.error.set(errorMessage(error));
     } finally {
       this.isSubmitting.set(false);

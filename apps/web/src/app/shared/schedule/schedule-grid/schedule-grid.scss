@@ -1,0 +1,94 @@
+:host {
+  display: block;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 3.25rem repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.head {
+  padding-block: var(--s-1);
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+  font-weight: 650;
+  text-align: center;
+}
+
+.time {
+  display: flex;
+  align-items: center;
+  color: var(--ink-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 2.25rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--blue-900);
+  font: inherit;
+  touch-action: manipulation;
+
+  &.on {
+    border-color: transparent;
+  }
+}
+
+.editable .cell {
+  min-height: var(--tap);
+  cursor: pointer;
+
+  &:hover:not(.on) {
+    border-color: var(--blue-700);
+    background: var(--blue-100);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus);
+    z-index: 1;
+  }
+}
+
+// Un color por bloque; los rangos exactos se escriben debajo, en la lista.
+.c0 {
+  background: #cfe3f5;
+}
+
+.c1 {
+  background: #fde68a;
+}
+
+.c2 {
+  background: #c9ecd6;
+}
+
+.c3 {
+  background: #f9d2d2;
+}
+
+.c4 {
+  background: #ddd6f5;
+}
+
+.c5 {
+  background: #c5ebe8;
+}
+
+@media (max-width: 480px) {
+  .grid {
+    grid-template-columns: 2.75rem repeat(7, minmax(0, 1fr));
+    gap: 2px;
+  }
+
+}

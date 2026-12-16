@@ -1,0 +1,47 @@
+<form class="schedule" (submit)="submit($event)" novalidate>
+  <p class="help">
+    Pinta las horas en que vas al laboratorio (de 09:00 a 20:00). Haz clic en una hora o arrastra para pintar varias;
+    las horas seguidas forman un bloque.
+  </p>
+
+  <app-schedule-grid [editable]="true" [blocks]="initialBlocks()" (blocksChange)="onPainted($event)" />
+
+  <p class="total" aria-live="polite">Total semanal: <strong>{{ total() }}</strong></p>
+
+  @if (mode() === 'change') {
+    <div class="field">
+      <label for="schedule-reason">Motivo</label>
+      <textarea
+        id="schedule-reason"
+        rows="3"
+        [value]="reason()"
+        [attr.aria-invalid]="attempted() && reasonProblem() ? 'true' : null"
+        (input)="setReason($event)"
+      ></textarea>
+      <span class="hint">Queda registrado en la auditoría y se avisa al estudiante.</span>
+    </div>
+  }
+
+  @if (visibleProblems().length > 0) {
+    <app-alert kind="err" title="Revisa el horario">
+      <ul class="problems">
+        @for (problem of visibleProblems(); track problem) {
+          <li>{{ problem }}</li>
+        }
+      </ul>
+    </app-alert>
+  }
+
+  @if (error(); as currentError) {
+    <app-alert kind="err" title="No se pudo guardar">{{ currentError }}</app-alert>
+  }
+
+  <div class="actions">
+    <button class="btn" type="submit" [disabled]="busy()" [attr.aria-busy]="busy()">
+      {{ busy() ? 'Guardando…' : submitLabel() }}
+    </button>
+    @if (mode() === 'change') {
+      <button class="btn ghost" type="button" [disabled]="busy()" (click)="cancelled.emit()">Cancelar</button>
+    }
+  </div>
+</form>

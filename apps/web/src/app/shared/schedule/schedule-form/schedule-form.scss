@@ -1,0 +1,26 @@
+.schedule {
+  display: grid;
+  gap: var(--s-4);
+}
+
+.help {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-label);
+}
+
+.total {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.problems {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}

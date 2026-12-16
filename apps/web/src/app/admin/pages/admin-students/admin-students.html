@@ -96,9 +96,13 @@
                 </td>
                 <td data-label="Estado">
                   <app-badge [kind]="student.active ? 'ok' : 'neutral'">{{ student.active ? 'Activo' : 'Inactivo' }}</app-badge>
+                  @if (student.active && withoutSchedule().has(student.id)) {
+                    <app-badge kind="warn">Sin horario</app-badge>
+                  }
                 </td>
                 <td data-label="Acciones">
                   <div class="row-actions">
+                    <a class="btn ghost sm" [routerLink]="['/admin/students', student.id]">Horario</a>
                     <button class="btn ghost sm" type="button" (click)="edit(student)">Editar</button>
                     @if (student.active) {
                       @if (isAdmin) {

@@ -1,7 +1,23 @@
 <div class="student">
   <div class="work">
     <div class="work-inner">
+      @if (needsSchedule()) {
+        <h1>Tu horario</h1>
+        <p class="lead">
+          Antes de registrar tu entrada, indica en qué días y horas vas al laboratorio{{ periodName() ? ' en ' + periodName() : '' }}. Lo puedes cambiar después solo con el administrador o tu tutor.
+        </p>
+        <app-schedule-form
+          mode="declare"
+          [busy]="savingSchedule()"
+          [error]="scheduleError()"
+          (submitted)="saveSchedule($event)"
+        />
+      } @else {
       <h1>{{ exitContext() ? 'Confirmar salida' : 'Escanear QR' }}</h1>
+
+      @if (scheduleJustSaved()) {
+        <app-alert kind="ok">Horario guardado. Ahora escanea el QR del kiosko para registrar tu entrada.</app-alert>
+      }
 
       @if (error(); as currentError) {
         <app-alert kind="err" title="No se pudo registrar">{{ currentError }}</app-alert>
@@ -58,6 +74,13 @@
         <app-qr-scanner-panel [busy]="isSubmitting()" (tokenScanned)="onTokenScanned($event)" />
       }
 
+      @if (schedule(); as mine) {
+        <details class="mine">
+          <summary>Mi horario</summary>
+          <app-schedule-summary [blocks]="mine.blocks" />
+        </details>
+      }
+
       @if (showDevTools) {
         <details class="dev">
           <summary>Herramientas de desarrollo</summary>
@@ -77,6 +100,7 @@
           </form>
         </details>
       }
+      }
     </div>
   </div>
 
@@ -84,7 +108,9 @@
     <app-rings class="rings" [accent]="true" />
     <div class="copy">
       <h2>Hola, {{ firstName() }}</h2>
-      @if (exitContext()) {
+      @if (needsSchedule()) {
+        <p>Cuéntanos cuándo sueles venir al laboratorio. Solo lo pedimos una vez por ciclo.</p>
+      } @else if (exitContext()) {
         <p>Cuéntanos qué hiciste para cerrar tu visita al laboratorio.</p>
       } @else {
         <p>

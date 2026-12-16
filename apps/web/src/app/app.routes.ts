@@ -69,6 +69,12 @@ export const routes: Routes = [
           import('./admin/pages/admin-students/admin-students').then((m) => m.AdminStudents),
       },
       {
+        path: 'students/:id',
+        title: 'Horario del estudiante',
+        loadComponent: () =>
+          import('./admin/pages/admin-student-detail/admin-student-detail').then((m) => m.AdminStudentDetail),
+      },
+      {
         path: 'manual-records',
         title: 'Registro manual',
         loadComponent: () =>

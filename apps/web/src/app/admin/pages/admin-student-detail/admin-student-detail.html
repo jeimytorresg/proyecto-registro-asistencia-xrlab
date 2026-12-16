@@ -1,0 +1,65 @@
+<div class="page">
+  <header class="page-head">
+    <div>
+      <p><a class="back" routerLink="/admin/students">← Estudiantes</a></p>
+      <h1>
+        @if (student(); as current) {
+          {{ current.firstName }} {{ current.lastName }}
+        } @else {
+          Estudiante
+        }
+      </h1>
+      @if (student(); as current) {
+        <p>{{ current.email }} · {{ current.universityCode }}</p>
+      }
+    </div>
+  </header>
+
+  @if (!loaded()) {
+    <div class="skeleton-rows" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span></div>
+  } @else if (loadError(); as problem) {
+    <app-alert kind="err" title="No se pudo cargar">{{ problem }}</app-alert>
+  } @else if (!student()) {
+    <app-alert kind="err" title="No encontramos al estudiante">Vuelve a la lista de estudiantes e inténtalo de nuevo.</app-alert>
+  } @else {
+    <section class="section">
+      <h2>Horario semanal</h2>
+
+      @if (message(); as text) {
+        <app-alert kind="ok">{{ text }}</app-alert>
+      }
+
+      @if (editing()) {
+        <app-schedule-form
+          mode="change"
+          [initialBlocks]="schedule()?.blocks ?? []"
+          [busy]="saving()"
+          [error]="saveError()"
+          [submitLabel]="schedule() ? 'Cambiar horario' : 'Guardar horario'"
+          (submitted)="save($event)"
+          (cancelled)="editing.set(false)"
+        />
+      } @else if (schedule(); as current) {
+        <p>
+          <app-badge kind="ok">Declarado el {{ fmt.date(current.declaredAt) }}</app-badge>
+          Cambios disponibles: <strong>{{ current.changesRemaining }}</strong>
+        </p>
+        <app-schedule-summary [blocks]="current.blocks" />
+        @if (current.lastChangedAt && current.lastChangeReason) {
+          <p><small>Último cambio ({{ fmt.date(current.lastChangedAt) }}): {{ current.lastChangeReason }}</small></p>
+        }
+        @if (canEdit()) {
+          <button class="btn secondary" type="button" (click)="startEditing()">Cambiar horario</button>
+        } @else {
+          <p><small>Ya se usó el único cambio de este ciclo.</small></p>
+        }
+      } @else {
+        <p>
+          <app-badge kind="warn">Sin horario</app-badge>
+          El estudiante lo declara al iniciar sesión. También puedes cargarlo tú.
+        </p>
+        <button class="btn secondary" type="button" (click)="startEditing()">Cargar horario</button>
+      }
+    </section>
+  }
+</div>
