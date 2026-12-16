@@ -7,11 +7,9 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
-import { MemoryStorage } from '../../../testing/memory-storage';
 import { authInterceptor } from '../http/auth.interceptor';
 import type { SessionTokens, UserProfile } from '../models/auth.models';
 import { AuthService, SessionExpiredError } from './auth.service';
-import { REFRESH_TOKEN_KEY, REFRESH_TOKEN_STORAGE } from './token-store.service';
 
 const API = environment.apiBaseUrl;
 
@@ -26,14 +24,8 @@ const PROFILE: UserProfile = {
   lastLoginAt: null,
 };
 
-function issued(n: number, overrides: Partial<SessionTokens> = {}): SessionTokens {
-  return {
-    accessToken: `access-${n}`,
-    refreshToken: `refresh-${n}-xxxxxxxxxxxxxxxxxxxx`,
-    expiresIn: 900,
-    user: PROFILE,
-    ...overrides,
-  };
+function issued(n: number): SessionTokens {
+  return { accessToken: `access-${n}`, expiresIn: 900, user: PROFILE };
 }
 
 function ok<T>(data: T, message = 'OK') {
@@ -44,7 +36,8 @@ function apiError(code: string, message: string) {
   return { ok: false, error: { code, message, requestId: 'req-1' } };
 }
 
-/** Deja correr las promesas pendientes para que el servicio emita la siguiente petición HTTP. */
+const UNAUTHORIZED = { status: 401, statusText: 'Unauthorized' };
+
 async function flushMicrotasks(): Promise<void> {
   for (let i = 0; i < 5; i += 1) {
     await Promise.resolve();
@@ -52,7 +45,6 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 describe('AuthService', () => {
-  let storage: MemoryStorage;
   let http: HttpTestingController;
   let router: { navigate: ReturnType<typeof vi.fn>; url: string };
 
@@ -61,7 +53,6 @@ describe('AuthService', () => {
       providers: [
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
-        { provide: REFRESH_TOKEN_STORAGE, useValue: storage },
         { provide: Router, useValue: router },
       ],
     });
@@ -76,13 +67,23 @@ describe('AuthService', () => {
     await pending;
   }
 
+  async function startAnonymous(auth: AuthService): Promise<void> {
+    const ready = auth.waitUntilReady();
+    (await expectRefresh()).flush(apiError('AUTH_INVALID_TOKEN', 'Sin sesión.'), UNAUTHORIZED);
+    await ready;
+  }
+
   async function expectRefresh(): Promise<TestRequest> {
     await flushMicrotasks();
     return http.expectOne(`${API}/auth/refresh`);
   }
 
+  async function expectLogout(): Promise<TestRequest> {
+    await flushMicrotasks();
+    return http.expectOne(`${API}/auth/logout`);
+  }
+
   beforeEach(() => {
-    storage = new MemoryStorage();
     router = { navigate: vi.fn().mockResolvedValue(true), url: '/admin/dashboard' };
   });
 
@@ -92,13 +93,14 @@ describe('AuthService', () => {
   });
 
   describe('login', () => {
-    it('envía el correo sin espacios, guarda los tokens y arma la sesión desde el perfil', async () => {
+    it('envía el correo sin espacios con la cookie de sesión y arma la sesión desde el perfil', async () => {
       const auth = setup();
 
       const pending = auth.login('  admin@xrlab.test ', 'secreto');
       const req = http.expectOne(`${API}/auth/login`);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual({ email: 'admin@xrlab.test', password: 'secreto' });
+      expect(req.request.withCredentials).toBe(true);
       expect(req.request.headers.has('Authorization')).toBe(false);
       req.flush(ok(issued(1)));
 
@@ -112,20 +114,19 @@ describe('AuthService', () => {
       });
       expect(auth.state().status).toBe('authenticated');
       expect(auth.role()).toBe('ADMIN');
-      expect(storage.getItem(REFRESH_TOKEN_KEY)).toBe(issued(1).refreshToken);
       await expect(auth.getAccessToken()).resolves.toBe('access-1');
     });
 
-    it('con credenciales inválidas muestra el mensaje del backend y no guarda nada', async () => {
+    it('con credenciales inválidas muestra el mensaje del backend', async () => {
       const auth = setup();
 
       const pending = auth.login('admin@xrlab.test', 'mala');
       http
         .expectOne(`${API}/auth/login`)
-        .flush(apiError('AUTH_INVALID_CREDENTIALS', 'Correo o contraseña incorrectos.'), {
-          status: 401,
-          statusText: 'Unauthorized',
-        });
+        .flush(
+          apiError('AUTH_INVALID_CREDENTIALS', 'Correo o contraseña incorrectos.'),
+          UNAUTHORIZED,
+        );
 
       await expect(pending).rejects.toThrow('Correo o contraseña incorrectos.');
       expect(auth.state()).toEqual({
@@ -133,7 +134,6 @@ describe('AuthService', () => {
         session: null,
         error: 'Correo o contraseña incorrectos.',
       });
-      expect(storage.length).toBe(0);
     });
 
     it('sin conexión con la API muestra un mensaje propio', async () => {
@@ -156,7 +156,7 @@ describe('AuthService', () => {
       await expect(auth.getAccessToken()).resolves.toBe('access-1');
     });
 
-    it('renueva una sola vez aunque lo pidan varias llamadas a la vez', async () => {
+    it('renueva una sola vez con la cookie aunque lo pidan varias llamadas a la vez', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(new Date('2026-11-25T12:00:00Z'));
       const auth = setup();
@@ -166,12 +166,29 @@ describe('AuthService', () => {
       const first = auth.getAccessToken();
       const second = auth.getAccessToken();
       const req = await expectRefresh();
-      expect(req.request.body).toEqual({ refreshToken: issued(1).refreshToken });
+      expect(req.request.body).toEqual({});
+      expect(req.request.withCredentials).toBe(true);
       req.flush(ok(issued(2)));
 
       await expect(first).resolves.toBe('access-2');
       await expect(second).resolves.toBe('access-2');
-      expect(storage.getItem(REFRESH_TOKEN_KEY)).toBe(issued(2).refreshToken);
+    });
+
+    it('con varias pestañas abiertas renueva dentro de un bloqueo compartido', async () => {
+      const request = vi.fn((_name: string, task: () => Promise<unknown>) => task());
+      vi.stubGlobal('navigator', { ...navigator, locks: { request } });
+      const auth = setup();
+
+      try {
+        auth.waitUntilReady();
+        (await expectRefresh()).flush(ok(issued(1)));
+        await auth.waitUntilReady();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+
+      expect(request).toHaveBeenCalledWith('xrlab.sessionRenewal', expect.any(Function));
+      expect(auth.isAuthenticated()).toBe(true);
     });
 
     it('renueva si el backend rechazó el token actual', async () => {
@@ -193,6 +210,7 @@ describe('AuthService', () => {
 
     it('sin sesión lanza SessionExpiredError sin llamar a la API', async () => {
       const auth = setup();
+      await startAnonymous(auth);
 
       await expect(auth.getAccessToken()).rejects.toBeInstanceOf(SessionExpiredError);
     });
@@ -204,15 +222,11 @@ describe('AuthService', () => {
       const pending = auth.getAccessToken({ rejected: 'access-1' });
       (await expectRefresh()).flush(
         apiError('AUTH_INVALID_TOKEN', 'La sesión no es válida o expiró.'),
-        {
-          status: 401,
-          statusText: 'Unauthorized',
-        },
+        UNAUTHORIZED,
       );
 
       await expect(pending).rejects.toBeInstanceOf(SessionExpiredError);
       expect(auth.state().status).toBe('anonymous');
-      expect(storage.length).toBe(0);
       expect(router.navigate).toHaveBeenCalledWith(['/login'], {
         queryParams: { returnUrl: '/admin/dashboard' },
       });
@@ -230,26 +244,17 @@ describe('AuthService', () => {
       );
       await expect(pending).rejects.not.toBeInstanceOf(SessionExpiredError);
       expect(auth.state().status).toBe('authenticated');
-      expect(storage.getItem(REFRESH_TOKEN_KEY)).toBe(issued(1).refreshToken);
     });
   });
 
   describe('waitUntilReady', () => {
-    it('sin refresh token guardado queda anónimo sin llamar a la API', async () => {
-      const auth = setup();
-
-      await auth.waitUntilReady();
-
-      expect(auth.state().status).toBe('anonymous');
-    });
-
-    it('restaura la sesión de una pestaña recargada con el refresh token guardado', async () => {
-      storage.setItem(REFRESH_TOKEN_KEY, 'refresh-previo-xxxxxxxxxxxxxxxx');
+    it('restaura la sesión con la cookie al abrir la app en una pestaña nueva', async () => {
       const auth = setup();
 
       const ready = auth.waitUntilReady();
       const req = await expectRefresh();
-      expect(req.request.body).toEqual({ refreshToken: 'refresh-previo-xxxxxxxxxxxxxxxx' });
+      expect(req.request.body).toEqual({});
+      expect(req.request.withCredentials).toBe(true);
       req.flush(ok(issued(2)));
       await ready;
 
@@ -258,23 +263,26 @@ describe('AuthService', () => {
       expect(router.navigate).not.toHaveBeenCalled();
     });
 
-    it('si el refresh guardado ya no sirve queda anónimo sin redirigir (lo hace el guard)', async () => {
-      storage.setItem(REFRESH_TOKEN_KEY, 'refresh-viejo-xxxxxxxxxxxxxxxxx');
+    it('sin cookie válida queda anónimo sin redirigir (lo hace el guard)', async () => {
       const auth = setup();
 
-      const ready = auth.waitUntilReady();
-      (await expectRefresh()).flush(apiError('AUTH_INVALID_TOKEN', 'Expiró.'), {
-        status: 401,
-        statusText: 'Unauthorized',
-      });
-      await ready;
+      await startAnonymous(auth);
 
       expect(auth.state().status).toBe('anonymous');
       expect(router.navigate).not.toHaveBeenCalled();
     });
 
+    it('si la API no responde queda en error para que el guard muestre el aviso de red', async () => {
+      const auth = setup();
+
+      const ready = auth.waitUntilReady();
+      (await expectRefresh()).error(new ProgressEvent('error'), { status: 0 });
+      await ready;
+
+      expect(auth.state().status).toBe('error');
+    });
+
     it('restaura una sola vez aunque se llame varias veces', async () => {
-      storage.setItem(REFRESH_TOKEN_KEY, 'refresh-previo-xxxxxxxxxxxxxxxx');
       const auth = setup();
 
       const first = auth.waitUntilReady();
@@ -282,57 +290,70 @@ describe('AuthService', () => {
       (await expectRefresh()).flush(ok(issued(2)));
 
       await Promise.all([first, second]);
+      expect(auth.state().status).toBe('authenticated');
     });
   });
 
   describe('logout', () => {
-    it('borra la sesión local, revoca el refresh token en la API y va al login', async () => {
+    it('borra la sesión local, revoca la cookie en la API y después va al login', async () => {
       const auth = setup();
       await loginAs(auth);
 
-      await auth.logout();
-
-      const req = http.expectOne(`${API}/auth/logout`);
-      expect(req.request.body).toEqual({ refreshToken: issued(1).refreshToken });
-      req.flush(ok(null));
+      const pending = auth.logout();
       expect(auth.state().status).toBe('anonymous');
-      expect(storage.length).toBe(0);
+      const req = await expectLogout();
+      expect(req.request.body).toEqual({});
+      expect(req.request.withCredentials).toBe(true);
+      expect(router.navigate).not.toHaveBeenCalled();
+      req.flush(ok(null));
+      await pending;
+
+      expect(router.navigate).toHaveBeenCalledWith(['/login']);
+      await expect(auth.getAccessToken()).rejects.toBeInstanceOf(SessionExpiredError);
+    });
+
+    it('va al login aunque la revocación falle por la red', async () => {
+      const auth = setup();
+      await loginAs(auth);
+
+      const pending = auth.logout();
+      (await expectLogout()).error(new ProgressEvent('error'), { status: 0 });
+      await pending;
+
+      expect(auth.state().status).toBe('anonymous');
       expect(router.navigate).toHaveBeenCalledWith(['/login']);
     });
 
-    it('descarta una renovación que termina después del logout y revoca el token nuevo', async () => {
+    it('descarta una renovación que termina después del logout y vuelve a revocar', async () => {
       const auth = setup();
       await loginAs(auth);
 
       const renewal = auth.getAccessToken({ rejected: 'access-1' });
       const refreshReq = await expectRefresh();
-      await auth.logout();
-      http.expectOne(`${API}/auth/logout`).flush(ok(null));
+      const loggingOut = auth.logout();
+      (await expectLogout()).flush(ok(null));
+      await loggingOut;
 
       refreshReq.flush(ok(issued(2)));
 
       await expect(renewal).rejects.toBeInstanceOf(SessionExpiredError);
       expect(auth.state().status).toBe('anonymous');
-      expect(storage.length).toBe(0);
-      const revoke = http.expectOne(`${API}/auth/logout`);
-      expect(revoke.request.body).toEqual({ refreshToken: issued(2).refreshToken });
-      revoke.flush(ok(null));
+      (await expectLogout()).flush(ok(null));
     });
 
-    it('un login que termina después del logout no abre sesión y revoca el token emitido', async () => {
+    it('un login que termina después del logout no abre sesión y revoca la cookie emitida', async () => {
       const auth = setup();
 
       const pending = auth.login('admin@xrlab.test', 'secreto');
       const loginReq = http.expectOne(`${API}/auth/login`);
-      await auth.logout();
+      const loggingOut = auth.logout();
+      (await expectLogout()).flush(ok(null));
+      await loggingOut;
       loginReq.flush(ok(issued(1)));
 
       await expect(pending).rejects.toBeInstanceOf(SessionExpiredError);
       expect(auth.state().status).toBe('anonymous');
-      expect(storage.length).toBe(0);
-      const revoke = http.expectOne(`${API}/auth/logout`);
-      expect(revoke.request.body).toEqual({ refreshToken: issued(1).refreshToken });
-      revoke.flush(ok(null));
+      (await expectLogout()).flush(ok(null));
     });
 
     it('un login anterior que falla tarde no borra la sesión del login más reciente', async () => {
@@ -343,14 +364,14 @@ describe('AuthService', () => {
       const [firstReq, secondReq] = http.match(`${API}/auth/login`);
       secondReq.flush(ok(issued(2)));
       await second;
-      firstReq.flush(apiError('AUTH_INVALID_CREDENTIALS', 'Correo o contraseña incorrectos.'), {
-        status: 401,
-        statusText: 'Unauthorized',
-      });
+      firstReq.flush(
+        apiError('AUTH_INVALID_CREDENTIALS', 'Correo o contraseña incorrectos.'),
+        UNAUTHORIZED,
+      );
 
       await expect(first).rejects.toBeInstanceOf(SessionExpiredError);
       expect(auth.state().status).toBe('authenticated');
-      expect(storage.getItem(REFRESH_TOKEN_KEY)).toBe(issued(2).refreshToken);
+      await expect(auth.getAccessToken()).resolves.toBe('access-2');
     });
   });
 
@@ -377,6 +398,7 @@ describe('AuthService', () => {
 
     it('sin sesión devuelve null sin llamar a la API', async () => {
       const auth = setup();
+      await startAnonymous(auth);
 
       await expect(auth.refreshSession()).resolves.toBeNull();
       expect(auth.state().status).toBe('anonymous');
@@ -389,8 +411,9 @@ describe('AuthService', () => {
       const pending = auth.refreshSession();
       await flushMicrotasks();
       const checkReq = http.expectOne(`${API}/auth/session-check`);
-      await auth.logout();
-      http.expectOne(`${API}/auth/logout`).flush(ok(null));
+      const loggingOut = auth.logout();
+      (await expectLogout()).flush(ok(null));
+      await loggingOut;
       checkReq.flush(
         ok({ uid: PROFILE.id, email: PROFILE.email, role: 'ADMIN', profile: PROFILE }),
       );
@@ -398,6 +421,39 @@ describe('AuthService', () => {
       await expect(pending).resolves.toBeNull();
       expect(auth.state().status).toBe('anonymous');
       expect(auth.isAuthenticated()).toBe(false);
+    });
+  });
+
+  describe('verifyPassword', () => {
+    it('envía la contraseña con el access token de la sesión', async () => {
+      const auth = setup();
+      await loginAs(auth);
+
+      const pending = auth.verifyPassword('secreto');
+      await flushMicrotasks();
+      const req = http.expectOne(`${API}/auth/verify-password`);
+      expect(req.request.body).toEqual({ password: 'secreto' });
+      expect(req.request.headers.get('Authorization')).toBe('Bearer access-1');
+      req.flush(ok({ verified: true }));
+
+      await expect(pending).resolves.toBeUndefined();
+    });
+
+    it('con la contraseña incorrecta propaga el mensaje sin renovar la sesión', async () => {
+      const auth = setup();
+      await loginAs(auth);
+
+      const pending = auth.verifyPassword('mala');
+      await flushMicrotasks();
+      http
+        .expectOne(`${API}/auth/verify-password`)
+        .flush(apiError('INVALID_PASSWORD', 'La contraseña no es correcta.'), {
+          status: 400,
+          statusText: 'Bad Request',
+        });
+
+      await expect(pending).rejects.toThrow('La contraseña no es correcta.');
+      expect(auth.state().status).toBe('authenticated');
     });
   });
 

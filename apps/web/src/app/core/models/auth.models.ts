@@ -21,11 +21,8 @@ export interface AuthSession {
   profile: UserProfile;
 }
 
-/** Respuesta de `POST /auth/login` y `POST /auth/refresh`. */
 export interface SessionTokens {
   accessToken: string;
-  refreshToken: string;
-  /** Vida del access token, en segundos. */
   expiresIn: number;
   user: UserProfile;
 }

@@ -1,6 +1,7 @@
 import { isDevMode } from '@angular/core';
 import { Routes } from '@angular/router';
 import { roleGuard } from './core/guards/role.guard';
+import { kioskLeaveGuard } from './kiosk/guards/kiosk-leave.guard';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'login' },
@@ -14,6 +15,12 @@ export const routes: Routes = [
     title: 'Crear contraseña',
     loadComponent: () =>
       import('./core/pages/set-password-page/set-password-page').then((m) => m.SetPasswordPage),
+  },
+  {
+    path: 'registrar',
+    title: 'Registrar asistencia',
+    loadComponent: () =>
+      import('./student/pages/scan-link-page/scan-link-page').then((m) => m.ScanLinkPage),
   },
   {
     path: 'student',
@@ -33,6 +40,7 @@ export const routes: Routes = [
     path: 'kiosk',
     title: 'Kiosko',
     canActivate: [roleGuard(['ADMIN', 'TEACHER'])],
+    canDeactivate: [kioskLeaveGuard],
     loadComponent: () => import('./kiosk/pages/kiosk-home/kiosk-home').then((m) => m.KioskHome),
   },
   {

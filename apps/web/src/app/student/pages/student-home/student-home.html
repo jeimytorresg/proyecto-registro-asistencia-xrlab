@@ -105,7 +105,8 @@
         @if (fmt.time(scan.entryAt); as entryTime) {
           <p>Quedó anotada a las {{ entryTime }}.</p>
         }
-        <small>Cerrando tu sesión…</small>
+        <small>Ya puedes cerrar esta pestaña.</small>
+        <button class="btn ghost sm" type="button" (click)="resetExitFlow()">Listo</button>
       </div>
     </div>
   }
@@ -124,7 +125,8 @@
           }
         </ul>
       }
-      <small>Cerrando tu sesión…</small>
+      <small>Ya puedes cerrar esta pestaña.</small>
+      <button class="btn ghost sm" type="button" (click)="resetExitFlow()">Listo</button>
     </div>
   </div>
 }

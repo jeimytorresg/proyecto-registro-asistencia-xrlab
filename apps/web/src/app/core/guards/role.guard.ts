@@ -3,6 +3,13 @@ import { Router, type CanActivateFn } from '@angular/router';
 import { isSessionRejected } from '../http/api-errors';
 import type { AuthSession, UserRole } from '../models/auth.models';
 import { AuthService, SessionExpiredError } from '../services/auth.service';
+import { KioskLockStore } from '../services/kiosk-lock.store';
+
+const KIOSK_PATH = '/kiosk';
+
+function isKioskStaff(session: AuthSession): boolean {
+  return session.role === 'ADMIN' || session.role === 'TEACHER';
+}
 
 /** Resultado de validar la sesión: `NETWORK` si el backend no se pudo consultar y no hay sesión previa. */
 type SessionCheck = AuthSession | null | 'NETWORK';
@@ -28,6 +35,7 @@ export function roleGuard(allowedRoles: readonly UserRole[]): CanActivateFn {
   return async (_route, state) => {
     const auth = inject(AuthService);
     const router = inject(Router);
+    const kioskLock = inject(KioskLockStore);
 
     await auth.waitUntilReady();
 
@@ -45,6 +53,10 @@ export function roleGuard(allowedRoles: readonly UserRole[]): CanActivateFn {
           returnUrl: state.url,
         },
       });
+    }
+
+    if (isKioskStaff(session) && kioskLock.isLocked() && !state.url.startsWith(KIOSK_PATH)) {
+      return router.createUrlTree([KIOSK_PATH]);
     }
 
     if (!allowedRoles.includes(session.role)) {

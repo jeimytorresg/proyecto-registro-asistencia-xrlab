@@ -24,7 +24,16 @@ interface AuthState {
 
 const ANONYMOUS: AuthState = { status: 'anonymous', session: null, error: null };
 
-/** La sesión no existe o el backend la rechazó: hay que volver a iniciar sesión. */
+const WITH_SESSION_COOKIE = { withCredentials: true } as const;
+
+const SESSION_RENEWAL_LOCK = 'xrlab.sessionRenewal';
+
+async function oneTabAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks;
+
+  return locks ? await locks.request(SESSION_RENEWAL_LOCK, task) : task();
+}
+
 export class SessionExpiredError extends Error {
   constructor(message = 'Tu sesión expiró. Vuelve a iniciar sesión.') {
     super(message);
@@ -32,10 +41,6 @@ export class SessionExpiredError extends Error {
   }
 }
 
-/**
- * Sesión contra la API de XRLAB: access token corto en memoria y refresh token rotativo en sessionStorage.
- * El `authInterceptor` pide aquí el token para cada llamada a la API.
- */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
@@ -50,10 +55,8 @@ export class AuthService {
 
   private restorePromise: Promise<void> | null = null;
 
-  /** Renovación en curso. Se comparte para que el refresh token (de un solo uso) no se envíe dos veces. */
   private renewInFlight: Promise<string> | null = null;
 
-  /** Cambia con cada login y logout; descarta las renovaciones que terminan después. */
   private generation = 0;
 
   readonly state = this.stateSignal.asReadonly();
@@ -66,7 +69,6 @@ export class AuthService {
     () => this.state().status === 'authenticated' && !!this.state().session,
   );
 
-  /** Restaura la sesión guardada al recargar la pestaña. Se ejecuta una sola vez y nunca lanza. */
   waitUntilReady(): Promise<void> {
     this.restorePromise ??= this.restore();
 
@@ -81,11 +83,15 @@ export class AuthService {
     let issued: SessionTokens;
 
     try {
-      issued = (await this.post<SessionTokens>('/auth/login', { email: email.trim(), password }))
-        .data;
+      issued = (
+        await this.post<SessionTokens>(
+          '/auth/login',
+          { email: email.trim(), password },
+          WITH_SESSION_COOKIE,
+        )
+      ).data;
     } catch (error) {
       if (generation !== this.generation) {
-        // Un logout o un login posterior ya decidió el estado: este error no debe pisarlo.
         throw new SessionExpiredError();
       }
 
@@ -97,33 +103,24 @@ export class AuthService {
     }
 
     if (generation !== this.generation) {
-      void this.revokeRemotely(issued.refreshToken);
+      void this.revokeRemotely();
       throw new SessionExpiredError();
     }
 
     return this.acceptSession(issued);
   }
 
-  /** Cierra la sesión local de inmediato; la revocación en el backend no bloquea la navegación. */
   async logout(): Promise<void> {
-    const refreshToken = this.tokens.refreshToken();
-
     this.generation += 1;
     this.tokens.clear();
     this.stateSignal.set(ANONYMOUS);
 
-    if (refreshToken) {
-      void this.revokeRemotely(refreshToken);
-    }
-
+    await this.revokeRemotely();
     await this.router.navigate(['/login']);
   }
 
-  /** Valida la sesión contra el backend (perfil activo y rol vigente). La usa el guard en cada navegación. */
   async refreshSession(): Promise<AuthSession | null> {
-    if (!this.tokens.refreshToken()) {
-      this.stateSignal.set(ANONYMOUS);
-
+    if (this.state().status === 'anonymous') {
       return null;
     }
 
@@ -133,7 +130,6 @@ export class AuthService {
     );
 
     if (generation !== this.generation) {
-      // La sesión cambió (logout o login) mientras se validaba: esta respuesta ya no aplica.
       return null;
     }
 
@@ -146,10 +142,6 @@ export class AuthService {
     return response.data;
   }
 
-  /**
-   * Access token vigente; si venció, lo renueva. `rejected` es el token que el backend acaba de rechazar
-   * con 401: si sigue siendo el actual, se renueva aunque localmente parezca vigente.
-   */
   async getAccessToken(options: { rejected?: string } = {}): Promise<string> {
     const current = this.tokens.validAccessToken();
 
@@ -157,10 +149,21 @@ export class AuthService {
       return current;
     }
 
+    if (this.state().status === 'anonymous') {
+      throw new SessionExpiredError();
+    }
+
     return this.renew();
   }
 
-  /** Define la contraseña con el token de un solo uso que llega por correo (invitación o reset). */
+  async verifyPassword(password: string): Promise<void> {
+    try {
+      await this.post<{ verified: true }>('/auth/verify-password', { password });
+    } catch (error) {
+      throw new Error(apiErrorMessage(error, 'No pudimos verificar la contraseña.'));
+    }
+  }
+
   async setPassword(token: string, password: string): Promise<string> {
     try {
       const response = await this.post<null>('/auth/set-password', { token, password });
@@ -171,7 +174,6 @@ export class AuthService {
     }
   }
 
-  /** Indica si el correo debe crear su contraseña (primer ingreso) o iniciar sesión normalmente. */
   async getAccessStatus(email: string): Promise<AccessStatus> {
     try {
       const response = await this.post<{ status: AccessStatus }>('/auth/access-status', {
@@ -186,7 +188,6 @@ export class AuthService {
     }
   }
 
-  /** Primer ingreso: guarda la contraseña de la cuenta. Después se inicia sesión con `login`. */
   async completeFirstAccess(
     email: string,
     password: string,
@@ -206,22 +207,19 @@ export class AuthService {
   }
 
   private async restore(): Promise<void> {
-    if (!this.tokens.refreshToken()) {
-      this.stateSignal.set(ANONYMOUS);
-
-      return;
-    }
-
     try {
       await this.renew();
     } catch (error) {
-      if (!(error instanceof SessionExpiredError)) {
-        this.stateSignal.set({
-          status: 'error',
-          session: null,
-          error: apiErrorMessage(error, 'No pudimos recuperar tu sesión.'),
-        });
+      if (error instanceof SessionExpiredError) {
+        this.stateSignal.set(ANONYMOUS);
+        return;
       }
+
+      this.stateSignal.set({
+        status: 'error',
+        session: null,
+        error: apiErrorMessage(error, 'No pudimos recuperar tu sesión.'),
+      });
     }
   }
 
@@ -234,17 +232,13 @@ export class AuthService {
   }
 
   private async requestRenewal(): Promise<string> {
-    const refreshToken = this.tokens.refreshToken();
-
-    if (!refreshToken) {
-      throw new SessionExpiredError();
-    }
-
     const generation = this.generation;
     let issued: SessionTokens;
 
     try {
-      issued = (await this.post<SessionTokens>('/auth/refresh', { refreshToken })).data;
+      issued = (
+        await oneTabAtATime(() => this.post<SessionTokens>('/auth/refresh', {}, WITH_SESSION_COOKIE))
+      ).data;
     } catch (error) {
       if (generation !== this.generation) {
         throw new SessionExpiredError();
@@ -257,13 +251,11 @@ export class AuthService {
         );
       }
 
-      // Falla de red o del servidor: se conserva el refresh token para reintentar.
       throw new Error(apiErrorMessage(error, 'No pudimos renovar tu sesión.'));
     }
 
     if (generation !== this.generation) {
-      // Hubo un logout o un login mientras tanto: este token nuevo sobra.
-      void this.revokeRemotely(issued.refreshToken);
+      void this.revokeRemotely();
       throw new SessionExpiredError();
     }
 
@@ -281,7 +273,6 @@ export class AuthService {
     return session;
   }
 
-  /** El backend rechazó el refresh token. Si había una sesión abierta, se lleva al login para no dejar la vista rota. */
   private handleSessionLost(): void {
     const wasAuthenticated = this.state().status === 'authenticated';
 
@@ -294,16 +285,22 @@ export class AuthService {
     }
   }
 
-  private async revokeRemotely(refreshToken: string): Promise<void> {
+  private async revokeRemotely(): Promise<void> {
     try {
-      await this.post<null>('/auth/logout', { refreshToken });
+      await this.post<null>('/auth/logout', {}, WITH_SESSION_COOKIE);
     } catch {
-      // Mejor esfuerzo: si falla, el token vence solo y la sesión local ya se cerró.
+      this.tokens.clear();
     }
   }
 
-  private async post<T>(path: string, body: object): Promise<ApiSuccess<T>> {
-    const response = await firstValueFrom(this.http.post<ApiResponse<T>>(apiUrl(path), body));
+  private async post<T>(
+    path: string,
+    body: object,
+    options: { withCredentials?: boolean } = {},
+  ): Promise<ApiSuccess<T>> {
+    const response = await firstValueFrom(
+      this.http.post<ApiResponse<T>>(apiUrl(path), body, options),
+    );
 
     if (!response.ok) {
       throw new Error(response.error.message);

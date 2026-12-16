@@ -10,6 +10,7 @@ import {
 } from '@angular/router';
 import type { AuthSession, UserRole } from '../models/auth.models';
 import { AuthService, SessionExpiredError } from '../services/auth.service';
+import { KioskLockStore } from '../services/kiosk-lock.store';
 import { roleGuard } from './role.guard';
 
 const REQUESTED_URL = '/admin/dashboard';
@@ -35,10 +36,12 @@ function sessionFor(role: UserRole): AuthSession {
 describe('roleGuard', () => {
   const cachedSession = signal<AuthSession | null>(null);
   const refreshSession = vi.fn<() => Promise<AuthSession | null>>();
+  let deviceLocked = false;
 
   beforeEach(() => {
     cachedSession.set(null);
     refreshSession.mockReset();
+    deviceLocked = false;
 
     TestBed.configureTestingModule({
       providers: [
@@ -51,12 +54,13 @@ describe('roleGuard', () => {
             session: cachedSession,
           },
         },
+        { provide: KioskLockStore, useValue: { isLocked: () => deviceLocked } },
       ],
     });
   });
 
-  async function run(roles: readonly UserRole[]): Promise<unknown> {
-    const state = { url: REQUESTED_URL } as RouterStateSnapshot;
+  async function run(roles: readonly UserRole[], url = REQUESTED_URL): Promise<unknown> {
+    const state = { url } as RouterStateSnapshot;
 
     return TestBed.runInInjectionContext(() =>
       roleGuard(roles)({} as ActivatedRouteSnapshot, state),
@@ -124,5 +128,29 @@ describe('roleGuard', () => {
     expect(redirectOf(await run(['ADMIN']))).toBe(
       '/error?code=NETWORK&returnUrl=%2Fadmin%2Fdashboard',
     );
+  });
+
+  describe('dispositivo bloqueado como kiosko', () => {
+    beforeEach(() => {
+      deviceLocked = true;
+    });
+
+    it('devuelve al kiosko a un docente que intenta entrar al panel', async () => {
+      refreshSession.mockResolvedValue(sessionFor('TEACHER'));
+
+      expect(redirectOf(await run(['ADMIN', 'TEACHER']))).toBe('/kiosk');
+    });
+
+    it('deja abrir el kiosko', async () => {
+      refreshSession.mockResolvedValue(sessionFor('ADMIN'));
+
+      await expect(run(['ADMIN', 'TEACHER'], '/kiosk?codigo=XR-KIOSK-02')).resolves.toBe(true);
+    });
+
+    it('no afecta a un estudiante', async () => {
+      refreshSession.mockResolvedValue(sessionFor('STUDENT'));
+
+      await expect(run(['STUDENT'], '/student')).resolves.toBe(true);
+    });
   });
 });

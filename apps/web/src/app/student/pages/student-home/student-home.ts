@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   inject,
+  type OnInit,
   signal,
   viewChild,
 } from '@angular/core';
@@ -14,6 +15,8 @@ import type {
   AttendanceExitResponse,
   AttendanceScanResponse,
 } from '../../../core/models/attendance.models';
+import { PendingScanStore } from '../../../core/qr/pending-scan.store';
+import { extractQrToken } from '../../../core/qr/qr-link';
 import { AttendanceService } from '../../../core/services/attendance.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { fmt } from '../../../shared/format';
@@ -26,8 +29,6 @@ interface ExitContext {
   entryAt: string | null;
 }
 
-const ENTRY_LOGOUT_DELAY_MS = 2200;
-const EXIT_LOGOUT_DELAY_MS = 2600;
 const SCAN_ERROR = 'No se pudo procesar el QR escaneado. Inténtalo de nuevo.';
 
 @Component({
@@ -37,7 +38,7 @@ const SCAN_ERROR = 'No se pudo procesar el QR escaneado. Inténtalo de nuevo.';
   styleUrl: './student-home.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class StudentHome {
+export class StudentHome implements OnInit {
   private readonly scannerPanel = viewChild(QrScannerPanel);
 
   readonly auth = inject(AuthService);
@@ -48,6 +49,7 @@ export class StudentHome {
 
   private readonly attendanceService = inject(AttendanceService);
   private readonly fb = inject(FormBuilder);
+  private readonly pendingScan = inject(PendingScanStore);
 
   readonly isSubmitting = signal(false);
   readonly error = signal<string | null>(null);
@@ -75,12 +77,20 @@ export class StudentHome {
       .subscribe(() => this.activitiesInvalid.set(false));
   }
 
-  onTokenScanned(token: string): void {
-    void this.handleScannedToken(token);
+  ngOnInit(): void {
+    const pendingToken = this.pendingScan.take();
+
+    if (pendingToken) {
+      void this.handleScannedToken(pendingToken);
+    }
+  }
+
+  onTokenScanned(scanned: string): void {
+    void this.handleScannedToken(extractQrToken(scanned));
   }
 
   async submitManualToken(): Promise<void> {
-    const token = this.manualForm.controls.qrToken.value.trim();
+    const token = extractQrToken(this.manualForm.controls.qrToken.value);
 
     if (!token) {
       this.error.set('Pega un token QR para probar el flujo local.');
@@ -123,10 +133,6 @@ export class StudentHome {
       this.exitResult.set(completedExit);
       this.exitContext.set(null);
       this.result.set(null);
-
-      window.setTimeout(() => {
-        void this.auth.logout();
-      }, EXIT_LOGOUT_DELAY_MS);
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
@@ -162,14 +168,6 @@ export class StudentHome {
 
       this.result.set(response);
       this.scannerPanel()?.stop();
-
-      if (response.action === 'ENTRY_REGISTERED') {
-        window.setTimeout(() => {
-          void this.auth.logout();
-        }, ENTRY_LOGOUT_DELAY_MS);
-
-        return;
-      }
 
       if (response.action === 'EXIT_REQUIRES_ACTIVITIES') {
         this.activityForm.reset({

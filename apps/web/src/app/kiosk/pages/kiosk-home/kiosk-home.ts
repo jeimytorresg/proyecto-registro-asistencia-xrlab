@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -6,7 +7,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Copy, Maximize, Minimize, Power, RefreshCw } from 'lucide-angular';
 import * as QRCode from 'qrcode';
 import { environment } from '../../../../environments/environment';
@@ -15,9 +16,13 @@ import type {
   QrBatchResponse,
   QrBatchToken,
 } from '../../../core/models/kiosk.models';
+import { buildQrLink } from '../../../core/qr/qr-link';
 import { AuthService } from '../../../core/services/auth.service';
+import { KioskLockStore } from '../../../core/services/kiosk-lock.store';
 import { KioskService } from '../../../core/services/kiosk.service';
 import { Alert, Icon, Rings } from '../../../shared/ui';
+import { KioskUnlock } from '../../components/kiosk-unlock-dialog/kiosk-unlock-dialog';
+import type { LeaveConfirmable } from '../../guards/kiosk-leave.guard';
 
 @Component({
   selector: 'app-kiosk-home',
@@ -26,12 +31,16 @@ import { Alert, Icon, Rings } from '../../../shared/ui';
   styleUrl: './kiosk-home.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class KioskHome implements OnDestroy {
+export class KioskHome implements OnDestroy, LeaveConfirmable {
   readonly auth = inject(AuthService);
   readonly showDevTools = !environment.production;
   readonly icons = { maximize: Maximize, minimize: Minimize, refresh: RefreshCw, copy: Copy, power: Power };
 
   private readonly kioskService = inject(KioskService);
+  private readonly kioskLock = inject(KioskLockStore);
+  private readonly kioskUnlock = inject(KioskUnlock);
+  private readonly router = inject(Router);
+  private readonly pageOrigin = inject(DOCUMENT).location.origin;
 
   /** Kiosko a abrir: `/kiosk?codigo=XR-KIOSK-02`. Sin parámetro se usa el kiosko 01. */
   private readonly kioskCode =
@@ -48,6 +57,7 @@ export class KioskHome implements OnDestroy {
   readonly isFullscreen = signal(false);
   readonly error = signal<string | null>(null);
   readonly isBusy = signal(false);
+  readonly isLocked = signal(this.kioskLock.isLocked());
 
   private rotationTimer: ReturnType<typeof setInterval> | null = null;
   private lastRenderedToken = '';
@@ -87,6 +97,8 @@ export class KioskHome implements OnDestroy {
 
       this.session.set(result.session);
       this.statusMessage.set('');
+      this.kioskLock.lock();
+      this.isLocked.set(true);
 
       await this.refreshBatch();
       this.startRotation();
@@ -104,11 +116,16 @@ export class KioskHome implements OnDestroy {
       return;
     }
 
+    if (this.isLocked() && !(await this.kioskUnlock.ask())) {
+      return;
+    }
+
     this.isBusy.set(true);
     this.error.set(null);
 
     try {
       await this.kioskService.closeSession(currentSession.id);
+      this.releaseLock();
 
       this.stopRotation();
       this.session.set(null);
@@ -124,6 +141,29 @@ export class KioskHome implements OnDestroy {
     } finally {
       this.isBusy.set(false);
     }
+  }
+
+  async canLeave(): Promise<boolean> {
+    if (!this.isLocked() || !this.auth.isAuthenticated()) {
+      return true;
+    }
+
+    if (!(await this.kioskUnlock.ask())) {
+      return false;
+    }
+
+    this.releaseLock();
+
+    return true;
+  }
+
+  async exitKioskMode(): Promise<void> {
+    if (this.isLocked() && !(await this.kioskUnlock.ask())) {
+      return;
+    }
+
+    this.releaseLock();
+    await this.router.navigateByUrl('/admin');
   }
 
   async refreshBatch(): Promise<void> {
@@ -158,6 +198,11 @@ export class KioskHome implements OnDestroy {
 
     await navigator.clipboard.writeText(token);
     this.statusMessage.set('');
+  }
+
+  private releaseLock(): void {
+    this.kioskLock.unlock();
+    this.isLocked.set(false);
   }
 
   private startRotation(): void {
@@ -209,7 +254,7 @@ export class KioskHome implements OnDestroy {
     });
 
     this.currentQrDataUrl.set(
-      await QRCode.toDataURL(token.token, {
+      await QRCode.toDataURL(buildQrLink(this.pageOrigin, token.token), {
         errorCorrectionLevel: 'M',
         margin: 2,
         width: 640,
