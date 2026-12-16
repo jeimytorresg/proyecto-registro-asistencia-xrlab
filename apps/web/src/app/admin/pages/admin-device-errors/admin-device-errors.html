@@ -1,0 +1,125 @@
+<div class="page">
+  <header class="page-head">
+    <h1>Errores de cámara</h1>
+    <p class="intro">
+      Cuando la cámara no abre o no lee el QR en el celular de un estudiante, el navegador lo reporta aquí.
+      Sirve para saber en qué teléfonos y navegadores falla.
+    </p>
+  </header>
+
+  <form class="filter-grid" [formGroup]="form" (ngSubmit)="load()">
+    <div class="field">
+      <label for="de-context">Momento</label>
+      <select id="de-context" formControlName="context">
+        <option value="">Todos</option>
+        @for (option of contextOptions; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </div>
+    <div class="field">
+      <label for="de-browser">Navegador</label>
+      <input id="de-browser" formControlName="browserFamily" placeholder="Safari, Chrome…" />
+    </div>
+    <div class="field">
+      <label for="de-email">Estudiante</label>
+      <input id="de-email" formControlName="studentEmail" placeholder="Correo" />
+    </div>
+    <div class="field">
+      <label for="de-from">Desde</label>
+      <input id="de-from" type="date" formControlName="dateFrom" />
+    </div>
+    <div class="field">
+      <label for="de-to">Hasta</label>
+      <input id="de-to" type="date" formControlName="dateTo" />
+    </div>
+    <div class="filter-actions">
+      <button class="btn" type="submit">Filtrar</button>
+    </div>
+  </form>
+
+  @if (error(); as text) {
+    <app-alert kind="err" title="No pudimos cargar los errores">{{ text }}</app-alert>
+  }
+
+  <section class="section">
+    <h2>Resumen por navegador</h2>
+
+    @if (!summary()) {
+      <div class="skeleton-rows" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span></div>
+    } @else if ((summary() ?? []).length === 0) {
+      <app-empty-state title="Sin errores reportados" description="Ningún estudiante tuvo problemas con la cámara en estas fechas." />
+    } @else {
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Navegador</th>
+              <th>Momento</th>
+              <th>Error</th>
+              <th>Veces</th>
+              <th>Último</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of summary() ?? []; track row.errorName + row.context + row.browserFamily) {
+              <tr>
+                <td data-label="Navegador">{{ row.browserFamily }}</td>
+                <td data-label="Momento">{{ contextLabel(row.context) }}</td>
+                <td data-label="Error">{{ row.errorName }}</td>
+                <td class="num" data-label="Veces">{{ row.count }}</td>
+                <td class="num" data-label="Último">{{ fmt.date(row.lastAt) }}<small>{{ fmt.time(row.lastAt) }}</small></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  <section class="section">
+    <h2>Reportes @if (result()) { <span class="count">({{ result()?.total ?? 0 }})</span> }</h2>
+
+    @if (!result()) {
+      <div class="skeleton-rows" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span></div>
+    } @else if ((result()?.rows ?? []).length === 0) {
+      <app-empty-state title="No hay reportes con esos filtros" description="Quita algún filtro para ver más resultados." />
+    } @else {
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Estudiante</th>
+              <th>Navegador</th>
+              <th>Momento</th>
+              <th>Error</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of result()?.rows ?? []; track row.id) {
+              <tr>
+                <td class="num" data-label="Fecha">{{ fmt.date(row.createdAt) }}<small>{{ fmt.time(row.createdAt) }}</small></td>
+                <td data-label="Estudiante">
+                  {{ row.studentName ?? '—' }}
+                  <small>{{ row.studentEmail ?? '' }}</small>
+                </td>
+                <td data-label="Navegador">
+                  {{ row.browserFamily }}
+                  <small>{{ row.platform ?? '' }}</small>
+                </td>
+                <td data-label="Momento">{{ contextLabel(row.context) }}</td>
+                <td data-label="Error">
+                  {{ row.errorName }}
+                  @if (row.errorMessage) {
+                    <small>{{ row.errorMessage }}</small>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</div>

@@ -48,6 +48,12 @@
           }
         </ul>
       }
+
+      @if (isLocked()) {
+        <button class="btn ghost" type="button" [disabled]="isBusy()" (click)="exitKioskMode()">
+          Salir del modo kiosko
+        </button>
+      }
     </section>
   } @else {
     <section class="live">

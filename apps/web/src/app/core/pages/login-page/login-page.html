@@ -113,11 +113,11 @@
         </button>
       }
 
-      @if (showDevUsers) {
+      @if (demoLogin; as demo) {
         <section class="dev-users" aria-label="Usuarios de desarrollo">
           <p>Usuarios de prueba (solo desarrollo)</p>
           <div class="row">
-            @for (credential of demoCredentials; track credential.email) {
+            @for (credential of demo.accounts; track credential.email) {
               <button class="btn sm secondary" type="button" (click)="useDemoCredential(credential)">
                 {{ credential.label }}
               </button>

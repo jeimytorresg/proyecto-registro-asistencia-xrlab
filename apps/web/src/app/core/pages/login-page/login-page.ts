@@ -3,19 +3,15 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Eye, EyeOff } from 'lucide-angular';
+import type { DemoAccount } from '../../../../environments/app-environment';
 import { environment } from '../../../../environments/environment';
 import { Alert, Icon, Rings } from '../../../shared/ui';
 import type { UserRole } from '../../models/auth.models';
+import { newPasswordProblem, PASSWORD_MIN_LENGTH } from '../../models/password-policy';
 import { AuthService } from '../../services/auth.service';
 
 /** email: pide el correo · password: ingreso normal · first-access: crear contraseña. */
 type LoginStep = 'email' | 'password' | 'first-access';
-
-interface DemoCredential {
-  label: string;
-  email: string;
-  role: UserRole;
-}
 
 interface StepCopy {
   title: string;
@@ -23,9 +19,6 @@ interface StepCopy {
   submit: string;
   submitting: string;
 }
-
-/** Debe coincidir con la política del backend (functions/src/routes/auth.routes.ts). */
-const PASSWORD_MIN_LENGTH = 8;
 
 const STEP_COPY: Record<LoginStep, StepCopy> = {
   email: {
@@ -48,20 +41,6 @@ const STEP_COPY: Record<LoginStep, StepCopy> = {
   },
 };
 
-/** Devuelve el primer problema de la contraseña nueva, o null si cumple la política. */
-function newPasswordProblem(password: string): string | null {
-  if (password.length < PASSWORD_MIN_LENGTH) {
-    return `Usa al menos ${PASSWORD_MIN_LENGTH} caracteres.`;
-  }
-  if (!/\p{L}/u.test(password)) {
-    return 'Incluye al menos una letra.';
-  }
-  if (!/\d/.test(password)) {
-    return 'Incluye al menos un número.';
-  }
-  return null;
-}
-
 @Component({
   selector: 'app-login-page',
   imports: [ReactiveFormsModule, Alert, Icon, Rings],
@@ -79,31 +58,14 @@ export class LoginPage {
 
   readonly icons = { eye: Eye, eyeOff: EyeOff };
   readonly passwordMinLength = PASSWORD_MIN_LENGTH;
-  readonly showDevUsers = !environment.production;
+  /** Accesos de la BD local. En producción es null: la clave de desarrollo no llega al bundle publicado. */
+  readonly demoLogin = environment.demoLogin;
   readonly showPassword = signal(false);
   readonly step = signal<LoginStep>('email');
   readonly isSubmitting = signal(false);
   readonly submitted = signal(false);
   readonly error = signal<string | null>(null);
   readonly copy = computed(() => STEP_COPY[this.step()]);
-
-  readonly demoCredentials: DemoCredential[] = [
-    {
-      label: 'Administrador',
-      email: 'admin@xrlab.test',
-      role: 'ADMIN',
-    },
-    {
-      label: 'Docente',
-      email: 'docente@xrlab.test',
-      role: 'TEACHER',
-    },
-    {
-      label: 'Estudiante',
-      email: 'estudiante@xrlab.test',
-      role: 'STUDENT',
-    },
-  ];
 
   readonly form = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
@@ -152,10 +114,14 @@ export class LoginPage {
     return password === passwordConfirmation ? null : 'Las contraseñas no coinciden.';
   });
 
-  useDemoCredential(credential: DemoCredential): void {
+  useDemoCredential(credential: DemoAccount): void {
+    if (!this.demoLogin) {
+      return;
+    }
+
     this.form.setValue({
       email: credential.email,
-      password: 'Xrlab.Dev.2026!',
+      password: this.demoLogin.password,
       passwordConfirmation: '',
     });
 
