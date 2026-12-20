@@ -15,7 +15,8 @@ pueden correr antes del corte; la 0011 va después del deploy.
 1. **Migraciones en Neon** (cadena `-pooler`). Antes, `npm run database:install`. Después, con
    `DATABASE_URL=<neon>`, en orden: `npm run database:migrate:auth`, `database:migrate:first-access`,
    `database:migrate:firebase-hash`, `database:migrate:auth-attempts`, `database:migrate:device-errors` (0008),
-   `database:migrate:notifications` (0009) y `database:migrate:schedules` (0010).
+   `database:migrate:notifications` (0009), `database:migrate:schedules` (0010) y
+   `database:migrate:absence-notifications` (0012, avisos de inasistencia; solo amplía un CHECK, va antes del deploy).
 2. **Variables de entorno en Vercel** (Production). Generar los secretos con
    `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`:
    - `NODE_ENV=production`, `DATABASE_URL` (Neon `-pooler`), `PG_POOL_MAX=2`.
@@ -26,6 +27,8 @@ pueden correr antes del corte; la 0011 va después del deploy.
    - Opcionales: `RESEND_API_KEY` y `MAIL_FROM` (dominio verificado en Resend) para los avisos por correo; sin ellos
      los correos quedan `SKIPPED` y los avisos del panel funcionan igual. `MAIL_DAILY_LIMIT` (por defecto 90).
      `QR_TOKEN_TTL_SECONDS` (por defecto 30) si los teléfonos tardan en abrir el enlace del QR.
+     `ABSENCE_NOTICE_FREQUENCY` (`WEEKLY` por defecto: el job diario avisa una vez por semana de la última semana
+     completa; `DAILY` solo para pruebas).
    - Quitar `FIREBASE_SERVICE_ACCOUNT_KEY` y cualquier otra variable de Firebase.
 3. **Merge de la rama a `main`** (PR #1, `feat/horarios-y-avances`; `origin` es el repo de jeimytorresg). Vercel
    despliega solo.
