@@ -1,5 +1,11 @@
+// Ocupa todo el ancho disponible; el espacio entre bloques es menor que el de otras páginas
+// para que "Solo sin leer" no quede lejos del título ni de la lista.
 .notifications {
-  max-width: 48rem;
+  gap: var(--s-4);
+
+  @media (min-width: 48rem) {
+    gap: var(--s-5);
+  }
 }
 
 .toolbar {
@@ -8,7 +14,6 @@
   gap: var(--s-4);
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--s-4);
 }
 
 .toggle {

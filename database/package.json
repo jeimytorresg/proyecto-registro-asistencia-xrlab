@@ -20,6 +20,7 @@
     "migrate:notifications": "node scripts/run-sql.mjs migrations/0009_notifications_outbox_jobs.sql",
     "migrate:schedules": "node scripts/run-sql.mjs migrations/0010_student_schedules.sql",
     "migrate:first-access-existing": "node scripts/run-sql.mjs migrations/0011_first_access_existing_accounts.sql",
+    "migrate:absence-notifications": "node scripts/run-sql.mjs migrations/0012_absence_notifications.sql",
     "reset:pc4": "node scripts/run-sql.mjs seeds/0005_reset_pc4_dev.sql"
   },
   "dependencies": {

@@ -5,6 +5,7 @@ import { DeviceErrorsService } from '../device-errors/device-errors.service';
 import { EmailOutboxProcessor } from '../notifications/email-outbox.processor';
 import { purgeFinishedEmails, releaseStaleEmails } from '../notifications/email-outbox.repository';
 import { purgeReadNotifications } from '../notifications/notifications.repository';
+import { AbsenceNoticesService } from './absence-notices.service';
 import { finishJobRun, type JobRunView, type JobTrigger, listJobRuns, startJobRun } from './job-runs.repository';
 
 export const DAILY_JOB = 'daily';
@@ -42,6 +43,7 @@ export class DailyJobService {
     private readonly db: DatabaseService,
     private readonly outbox: EmailOutboxProcessor,
     private readonly deviceErrors: DeviceErrorsService,
+    private readonly absences: AbsenceNoticesService,
   ) {}
 
   async run(trigger: JobTrigger): Promise<DailyJobResult> {
@@ -96,9 +98,10 @@ export class DailyJobService {
     return listJobRuns(this.db, DAILY_JOB, LAST_RUNS_LIMIT);
   }
 
-  /** Pasos en orden. El cierre semanal (fase 7) va primero para que sus correos salgan en el mismo envío. */
+  /** Pasos en orden. Los avisos de inasistencia van primero para que sus correos salgan en el mismo envío. */
   private steps(): JobStep[] {
     return [
+      { name: 'absenceNotices', run: () => this.absences.run() },
       { name: 'emailOutbox', run: () => this.deliverEmails() },
       { name: 'cleanup', run: () => this.cleanup() },
     ];
