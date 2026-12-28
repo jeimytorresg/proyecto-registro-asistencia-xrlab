@@ -8,6 +8,8 @@ export const NOTIFICATION_TYPES = [
   'REMOTE_PROGRESS_SUBMITTED',
   'REMOTE_PROGRESS_REVIEWED',
   'SCHEDULE_CHANGED',
+  'DAILY_ABSENCE',
+  'DAILY_ABSENCE_DIGEST',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

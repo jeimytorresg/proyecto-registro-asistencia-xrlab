@@ -4,7 +4,9 @@ export type NotificationType =
   | 'WEEKLY_HOURS_DEFICIT_DIGEST'
   | 'REMOTE_PROGRESS_SUBMITTED'
   | 'REMOTE_PROGRESS_REVIEWED'
-  | 'SCHEDULE_CHANGED';
+  | 'SCHEDULE_CHANGED'
+  | 'DAILY_ABSENCE'
+  | 'DAILY_ABSENCE_DIGEST';
 
 export interface AppNotification {
   id: string;

@@ -1,6 +1,7 @@
 import { fakeDb, type FakeResponse } from '../../test/fake-db';
 import type { DatabaseService } from '../database/database.service';
 import type { DeviceErrorsService } from '../device-errors/device-errors.service';
+import type { AbsenceNoticesService } from './absence-notices.service';
 import type { EmailOutboxProcessor } from '../notifications/email-outbox.processor';
 import {
   DailyJobService,
@@ -8,6 +9,8 @@ import {
   READ_NOTIFICATIONS_RETENTION_DAYS,
   STEP_FAILED_MESSAGE,
 } from './daily-job.service';
+
+const noticeSummary = { absences: 2, studentNotices: 2, teacherDigests: 1, adminDigests: 1 };
 
 const delivery = {
   sent: 2,
@@ -35,10 +38,12 @@ function build(
     processDue: options.processDue ?? jest.fn().mockResolvedValue(delivery),
   };
   const deviceErrors = { purgeOlderThan: jest.fn().mockResolvedValue(3) };
+  const absences = { run: jest.fn().mockResolvedValue(noticeSummary) };
   const service = new DailyJobService(
     db as unknown as DatabaseService,
     outbox as unknown as EmailOutboxProcessor,
     deviceErrors as unknown as DeviceErrorsService,
+    absences as unknown as AbsenceNoticesService,
   );
 
   return { service, query };
@@ -58,6 +63,7 @@ describe('DailyJobService', () => {
       jobRunId: 'run-1',
       status: 'SUCCEEDED',
       summary: {
+        absenceNotices: { ok: true, ...noticeSummary },
         emailOutbox: { ok: true, released: 1, ...delivery },
         cleanup: {
           ok: true,
@@ -105,6 +111,7 @@ describe('DailyJobService', () => {
       db as unknown as DatabaseService,
       {} as EmailOutboxProcessor,
       {} as DeviceErrorsService,
+      {} as AbsenceNoticesService,
     );
 
     await expect(service.run('CRON')).rejects.toMatchObject({

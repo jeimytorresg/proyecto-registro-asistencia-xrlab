@@ -3,6 +3,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from './core/services/auth.service';
+import { KioskLockStore } from './core/services/kiosk-lock.store';
+import { KioskUnlock } from './kiosk/components/kiosk-unlock-dialog/kiosk-unlock-dialog';
 import { NotificationsService } from './core/services/notifications.service';
 import { fmt } from './shared/format';
 
@@ -26,6 +28,8 @@ function isEdgeToEdge(url: string): boolean {
 export class App {
   private readonly router = inject(Router);
   readonly auth = inject(AuthService);
+  private readonly kioskLock = inject(KioskLockStore);
+  private readonly kioskUnlock = inject(KioskUnlock);
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -57,7 +61,13 @@ export class App {
     document.getElementById('contenido')?.focus();
   }
 
-  logout(): void {
-    void this.auth.logout();
+  /** Con el kiosko bloqueado, cerrar sesión exige la contraseña del administrador. */
+  async logout(): Promise<void> {
+    if (this.kioskLock.isLocked() && !(await this.kioskUnlock.ask())) {
+      return;
+    }
+
+    this.kioskLock.unlock();
+    await this.auth.logout();
   }
 }

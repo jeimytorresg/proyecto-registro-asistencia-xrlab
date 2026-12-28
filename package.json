@@ -13,7 +13,7 @@
     "api:test": "npm --prefix apps/api test",
     "db:up": "docker compose up -d --wait postgres",
     "db:down": "docker compose down",
-    "database:migrate:all": "npm run database:migrate && npm run database:migrate:pc2 && npm run database:migrate:pc4 && npm run database:migrate:auth && npm run database:migrate:first-access && npm run database:migrate:firebase-hash && npm run database:migrate:auth-attempts && npm run database:migrate:device-errors && npm run database:migrate:notifications && npm run database:migrate:schedules && npm run database:migrate:first-access-existing",
+    "database:migrate:all": "npm run database:migrate && npm run database:migrate:pc2 && npm run database:migrate:pc4 && npm run database:migrate:auth && npm run database:migrate:first-access && npm run database:migrate:firebase-hash && npm run database:migrate:auth-attempts && npm run database:migrate:device-errors && npm run database:migrate:notifications && npm run database:migrate:schedules && npm run database:migrate:first-access-existing && npm run database:migrate:absence-notifications",
     "database:install": "npm --prefix database install",
     "database:migrate": "npm --prefix database run migrate",
     "database:seed": "npm --prefix database run seed",
@@ -36,6 +36,7 @@
     "database:migrate:notifications": "npm --prefix database run migrate:notifications",
     "database:migrate:schedules": "npm --prefix database run migrate:schedules",
     "database:migrate:first-access-existing": "npm --prefix database run migrate:first-access-existing",
+    "database:migrate:absence-notifications": "npm --prefix database run migrate:absence-notifications",
     "database:reset:pc4": "npm --prefix database run reset:pc4",
     "pc4:verify": "node apps/api/scripts/verify/pc4-verify-admin.mjs"
   }

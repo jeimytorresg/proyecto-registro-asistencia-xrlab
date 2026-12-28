@@ -23,6 +23,8 @@ const envSchema = z
     MAIL_FROM: z.string().default('XRLAB <onboarding@resend.dev>'),
     // Tope de correos por día (plan gratis de Resend: ~100). Lo que pase del tope queda en la cola para mañana.
     MAIL_DAILY_LIMIT: z.coerce.number().int().min(1).max(10_000).default(90),
+    // Cada cuánto se avisa de las inasistencias: una vez por semana (normal) o cada día (solo para pruebas).
+    ABSENCE_NOTICE_FREQUENCY: z.enum(['WEEKLY', 'DAILY']).default('WEEKLY'),
     // Vercel Cron la envía como `Authorization: Bearer`. Sin ella, /api/jobs/daily responde 503.
     CRON_SECRET: z.string().min(32, 'CRON_SECRET debe tener al menos 32 caracteres').optional(),
     QR_SIGNING_KEY: z.string().min(32, 'QR_SIGNING_KEY debe tener al menos 32 caracteres'),
