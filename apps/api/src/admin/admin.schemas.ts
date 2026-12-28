@@ -17,6 +17,7 @@ export const attendanceQuerySchema = z.object({
   periodId: z.string().uuid().optional(),
   status: z.enum(['OPEN', 'COMPLETED', 'INCOMPLETE_AUTO_VOIDED', 'MANUAL_CREATED', 'MANUAL_CORRECTED']).optional(),
   source: z.enum(['STUDENT_QR', 'TEACHER_MANUAL', 'ADMIN_MANUAL']).optional(),
+  scheduleFlag: z.enum(['OUTSIDE', 'PENDING_OBSERVATION']).optional(),
   studentEmail: text().optional(),
   dateFrom: isoDate.optional(),
   dateTo: isoDate.optional(),

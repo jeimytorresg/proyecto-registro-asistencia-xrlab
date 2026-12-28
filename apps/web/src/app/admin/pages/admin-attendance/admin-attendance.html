@@ -42,6 +42,15 @@
       </select>
     </div>
     <div class="field">
+      <label for="f-schedule">Horario</label>
+      <select id="f-schedule" formControlName="scheduleFlag">
+        <option value="">Todos</option>
+        @for (option of scheduleFlagOptions; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </div>
+    <div class="field">
       <label for="f-from">Desde</label>
       <input id="f-from" type="date" formControlName="dateFrom" />
     </div>
@@ -83,6 +92,7 @@
               <th>Estado</th>
               <th>Origen</th>
               <th>Actividades</th>
+              <th>Horario</th>
             </tr>
           </thead>
           <tbody>
@@ -100,6 +110,14 @@
                 </td>
                 <td data-label="Origen">{{ fmt.source(row.source) }}</td>
                 <td data-label="Actividades">{{ activitiesText(row.activities) || '—' }}</td>
+                <td data-label="Horario">
+                  @if (row.entryWithinSchedule === false) {
+                    <app-badge kind="warn">Fuera de horario</app-badge>
+                    <small>{{ row.scheduleObservation || 'Sin motivo' }}</small>
+                  } @else {
+                    {{ row.entryWithinSchedule ? 'En horario' : '—' }}
+                  }
+                </td>
               </tr>
             }
           </tbody>

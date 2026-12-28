@@ -3,6 +3,7 @@ import { containsPattern } from '../common/sql-like';
 import type { Queryable } from '../notifications/notifications.types';
 import { type ScheduleBlock, weeklyMinutes } from './schedule-rules';
 import {
+  type PendingObservation,
   SCHEDULE_CHANGES_PER_PERIOD,
   type ScheduleStatusFilters,
   type ScheduleStatusRow,
@@ -146,6 +147,19 @@ export async function listScheduleStatus(
     limit: filters.limit,
     offset: filters.offset,
   };
+}
+
+export async function findPendingObservation(db: Queryable, studentId: string): Promise<PendingObservation | null> {
+  const result = await db.query<{ id: string; entry_at: Date }>(
+    `select id, entry_at from attendance_sessions
+     where student_id = $1 and entry_within_schedule = false and schedule_observation is null
+       and status in ('OPEN', 'INCOMPLETE_AUTO_VOIDED')
+     order by entry_at desc limit 1`,
+    [studentId],
+  );
+  const row = result.rows[0];
+
+  return row ? { attendanceSessionId: row.id, entryAt: row.entry_at.toISOString() } : null;
 }
 
 async function insertBlocks(db: Queryable, scheduleId: string, blocks: readonly ScheduleBlock[]): Promise<void> {

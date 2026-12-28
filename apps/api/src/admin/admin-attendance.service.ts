@@ -27,6 +27,8 @@ interface AttendanceQueryRow {
   status: string;
   source: string;
   activities: Array<{ id: string; description: string }>;
+  entry_within_schedule: boolean | null;
+  schedule_observation: string | null;
 }
 
 const mapRow = (row: AttendanceQueryRow): AdminAttendanceRow => ({
@@ -42,6 +44,8 @@ const mapRow = (row: AttendanceQueryRow): AdminAttendanceRow => ({
   status: row.status,
   source: row.source,
   activities: Array.isArray(row.activities) ? row.activities : [],
+  entryWithinSchedule: row.entry_within_schedule,
+  scheduleObservation: row.schedule_observation,
 });
 
 @Injectable()
@@ -87,6 +91,8 @@ export class AdminAttendanceService {
          attendance.duration_minutes,
          attendance.status::text as status,
          attendance.source::text as source,
+         attendance.entry_within_schedule,
+         attendance.schedule_observation,
          coalesce(
            json_agg(json_build_object('id', activity.id, 'description', activity.description) order by activity.created_at)
              filter (where activity.id is not null),
@@ -168,6 +174,15 @@ export class AdminAttendanceService {
 
     if (filters.source) {
       where.push(`attendance.source = ${add(filters.source)}`);
+    }
+
+    if (filters.scheduleFlag) {
+      where.push('attendance.entry_within_schedule = false');
+    }
+
+    if (filters.scheduleFlag === 'PENDING_OBSERVATION') {
+      where.push(`attendance.schedule_observation is null
+        and attendance.status in ('OPEN', 'INCOMPLETE_AUTO_VOIDED')`);
     }
 
     if (filters.studentEmail) {

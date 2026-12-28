@@ -6,7 +6,7 @@ import type { AdminAttendanceRow, AttendanceListFilters } from './admin.types';
 
 const user = { id: 'u', role: 'ADMIN' } as unknown as AuthenticatedUser;
 /** Posición (base 1) de cada columna en la hoja. */
-const COL = { studentName: 1, studentEmail: 2, teacherEmail: 3, kioskCode: 5, exitAt: 7, durationMinutes: 8, activities: 11 };
+const COL = { studentName: 1, studentEmail: 2, teacherEmail: 3, kioskCode: 5, exitAt: 7, durationMinutes: 8, activities: 11, withinSchedule: 12, scheduleObservation: 13 };
 const filters: AttendanceListFilters = { limit: 5000, offset: 0 };
 
 function buildRow(overrides: Partial<AdminAttendanceRow> = {}): AdminAttendanceRow {
@@ -26,6 +26,8 @@ function buildRow(overrides: Partial<AdminAttendanceRow> = {}): AdminAttendanceR
       { id: 'a-1', description: 'Pruebas' },
       { id: 'a-2', description: 'Revisión' },
     ],
+    entryWithinSchedule: true,
+    scheduleObservation: null,
     ...overrides,
   };
 }
@@ -67,6 +69,8 @@ describe('AttendanceExportService.toExcel', () => {
       'Estado',
       'Origen',
       'Actividades',
+      'En su horario',
+      'Motivo fuera de horario',
     ]);
     expect(worksheet.rowCount).toBe(1);
   });
@@ -79,6 +83,18 @@ describe('AttendanceExportService.toExcel', () => {
     expect(row.getCell(COL.studentEmail).value).toBe('est@xrlab.test');
     expect(row.getCell(COL.durationMinutes).value).toBe(120);
     expect(row.getCell(COL.activities).value).toBe('Pruebas\nRevisión');
+  });
+
+  it.each([
+    [true, null, 'Sí', ''],
+    [false, 'Vine a practicar', 'No', 'Vine a practicar'],
+    [null, null, '', ''],
+  ])('con entrada en horario = %s escribe si estaba en horario y el motivo', async (within, reason, label, text) => {
+    const { worksheet } = await exportRows([buildRow({ entryWithinSchedule: within, scheduleObservation: reason })]);
+
+    const row = worksheet.getRow(2);
+    expect(row.getCell(COL.withinSchedule).value ?? '').toBe(label);
+    expect(row.getCell(COL.scheduleObservation).value ?? '').toBe(text);
   });
 
   it('deja vacíos los campos nulos (docente, kiosko, salida y duración)', async () => {

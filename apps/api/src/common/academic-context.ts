@@ -47,6 +47,18 @@ export async function loadActivePeriod(client: PoolClient): Promise<{ id: string
   return { id: period.id, txNow: period.tx_now ?? new Date() };
 }
 
+export async function findSessionTeacher(client: PoolClient, attendanceSessionId: string): Promise<Tutor | null> {
+  const result = await client.query<TutorRow>(
+    `select t.id as teacher_id, t.user_profile_id, t.institutional_email, t.first_name, t.last_name
+     from attendance_sessions attendance
+     join teachers t on t.id = attendance.teacher_id
+     where attendance.id = $1 and t.active = true`,
+    [attendanceSessionId],
+  );
+
+  return result.rows[0] ? toTutor(result.rows[0]) : null;
+}
+
 /** Tutor del estudiante en el periodo (la asignación activa más reciente), o `null` si no tiene. */
 export async function findTutor(client: PoolClient, studentId: string, periodId: string): Promise<Tutor | null> {
   const result = await client.query<TutorRow>(
@@ -57,12 +69,11 @@ export async function findTutor(client: PoolClient, studentId: string, periodId:
      order by a.created_at desc limit 1`,
     [studentId, periodId],
   );
-  const row = result.rows[0];
 
-  if (!row) {
-    return null;
-  }
+  return result.rows[0] ? toTutor(result.rows[0]) : null;
+}
 
+function toTutor(row: TutorRow): Tutor {
   return {
     teacherId: row.teacher_id,
     userProfileId: row.user_profile_id,

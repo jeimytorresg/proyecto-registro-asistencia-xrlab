@@ -394,6 +394,8 @@ describe('ManualRecordsService.createOrCorrect corrección', () => {
 
     await service.createOrCorrect(buildUser('ADMIN'), correctionInput(), actor);
 
-    expect(callWith(query, /update attendance_sessions/)).toBeDefined();
+    expect(callWith(query, /update attendance_sessions/)?.[0]).toMatch(
+      /schedule_observation = case when student_id = \$2 and date_trunc\('minute', entry_at\) = .* then schedule_observation end/,
+    );
   });
 });

@@ -73,6 +73,8 @@ export interface AdminAttendanceRow {
   status: string;
   source: string;
   activities: AdminAttendanceActivity[];
+  entryWithinSchedule: boolean | null;
+  scheduleObservation: string | null;
 }
 
 export interface AttendanceListResult {

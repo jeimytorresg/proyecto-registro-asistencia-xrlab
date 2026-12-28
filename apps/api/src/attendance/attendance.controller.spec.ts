@@ -1,6 +1,7 @@
 import type { AuthenticatedUser } from '../auth/jwt-auth.guard';
 import { MessagedResponse } from '../common/messaged-response';
 import { AttendanceController } from './attendance.controller';
+import type { AttendanceObservationService } from './attendance-observation.service';
 import type { AttendanceExitDto, AttendanceScanDto } from './attendance.schemas';
 import type { AttendanceService } from './attendance.service';
 
@@ -8,9 +9,13 @@ const user = { id: 'u-1', role: 'STUDENT', profile: { id: 'profile-1' } } as unk
 
 function buildController() {
   const attendance = { scan: jest.fn(), completeExit: jest.fn() };
-  const controller = new AttendanceController(attendance as unknown as AttendanceService);
+  const observations = { submit: jest.fn() };
+  const controller = new AttendanceController(
+    attendance as unknown as AttendanceService,
+    observations as unknown as AttendanceObservationService,
+  );
 
-  return { controller, attendance };
+  return { controller, attendance, observations };
 }
 
 describe('AttendanceController', () => {
@@ -44,6 +49,16 @@ describe('AttendanceController', () => {
       clientInfo: { platform: 'web' },
     });
     expect(response.message).toBe('Salida registrada.');
+  });
+
+  it('submitObservation delega con el perfil del estudiante y el id del registro', async () => {
+    const { controller, observations } = buildController();
+    observations.submit.mockResolvedValue({ attendanceSessionId: 'a-1', teacherNotified: true });
+
+    const result = await controller.submitObservation('a-1', { observation: 'Vine a practicar' }, user, 'req-4');
+
+    expect(observations.submit).toHaveBeenCalledWith('profile-1', 'a-1', 'Vine a practicar', 'req-4');
+    expect(result).toEqual({ attendanceSessionId: 'a-1', teacherNotified: true });
   });
 
   it('propaga el error del servicio sin envolverlo', async () => {

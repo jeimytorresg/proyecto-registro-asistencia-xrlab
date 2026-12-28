@@ -1,6 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import type {
   AttendanceExitResponse,
+  AttendanceObservationResponse,
   AttendanceScanResponse,
 } from '../models/attendance.models';
 import type { ApiResponse } from '../models/auth.models';
@@ -18,6 +19,7 @@ interface AttendanceExitBody {
   qrToken: string;
   attendanceSessionId: string;
   activities: string[];
+  observation?: string;
   clientInfo: {
     userAgent: string;
     timezone: string;
@@ -46,6 +48,7 @@ export class AttendanceService {
     qrToken: string;
     attendanceSessionId: string;
     activities: string[];
+    observation?: string;
   }): Promise<AttendanceExitResponse> {
     const response = await this.api.post<
       AttendanceExitResponse,
@@ -54,8 +57,18 @@ export class AttendanceService {
       qrToken: params.qrToken,
       attendanceSessionId: params.attendanceSessionId,
       activities: params.activities,
+      ...(params.observation ? { observation: params.observation } : {}),
       clientInfo: this.buildClientInfo(),
     });
+
+    return this.unwrap(response);
+  }
+
+  async submitObservation(attendanceSessionId: string, observation: string): Promise<AttendanceObservationResponse> {
+    const response = await this.api.post<AttendanceObservationResponse, { observation: string }>(
+      `/attendance/${encodeURIComponent(attendanceSessionId)}/observation`,
+      { observation },
+    );
 
     return this.unwrap(response);
   }

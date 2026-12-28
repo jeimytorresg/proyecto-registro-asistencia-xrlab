@@ -13,7 +13,7 @@
           (submitted)="saveSchedule($event)"
         />
       } @else {
-      <h1>{{ exitContext() ? 'Confirmar salida' : 'Escanear QR' }}</h1>
+      <h1>{{ title() }}</h1>
 
       @if (scheduleJustSaved()) {
         <app-alert kind="ok">Horario guardado. Ahora escanea el QR del kiosko para registrar tu entrada.</app-alert>
@@ -51,6 +51,29 @@
             }
           </div>
 
+          @if (pending.observationRequired) {
+            <div class="field">
+              <label for="exitObservation">¿Por qué entraste fuera de tu horario?</label>
+              <textarea
+                id="exitObservation"
+                rows="4"
+                formControlName="observation"
+                [attr.maxlength]="observationMaxLength"
+                [attr.aria-invalid]="exitObservationInvalid() ? 'true' : null"
+                [attr.aria-describedby]="exitObservationInvalid() ? 'exit-observation-error' : 'exit-observation-hint'"
+              ></textarea>
+              @if (exitObservationInvalid()) {
+                <span class="error" id="exit-observation-error"
+                  >Escribe al menos {{ observationMinLength }} caracteres.</span
+                >
+              } @else {
+                <span class="hint" id="exit-observation-hint"
+                  >Lo necesitamos para registrar tu salida. Se lo enviaremos a tu docente.</span
+                >
+              }
+            </div>
+          }
+
           <div class="actions">
             <button
               class="btn"
@@ -70,6 +93,14 @@
             </button>
           </div>
         </form>
+      } @else if (pendingObservation(); as outside) {
+        <app-observation-form
+          [entryAt]="outside.entryAt"
+          [busy]="savingObservation()"
+          [error]="observationError()"
+          (submitted)="sendObservation($event)"
+          (postponed)="postponeObservation()"
+        />
       } @else {
         <app-qr-scanner-panel [busy]="isSubmitting()" (tokenScanned)="onTokenScanned($event)" />
       }
@@ -112,6 +143,8 @@
         <p>Cuéntanos cuándo sueles venir al laboratorio. Solo lo pedimos una vez por ciclo.</p>
       } @else if (exitContext()) {
         <p>Cuéntanos qué hiciste para cerrar tu visita al laboratorio.</p>
+      } @else if (pendingObservation()) {
+        <p>Entraste fuera de tu horario. Cuéntale a tu docente por qué viniste.</p>
       } @else {
         <p>
           Escanea el QR del kiosko para registrar tu entrada. Al terminar, vuelve a escanearlo para
@@ -123,7 +156,7 @@
 </div>
 
 @if (result(); as scan) {
-  @if (scan.action === 'ENTRY_REGISTERED') {
+  @if (scan.action === 'ENTRY_REGISTERED' && !asksReasonFor(scan.attendanceSessionId)) {
     <div class="sheet" role="status">
       <span class="badge-ok"><app-icon [icon]="icons.ok" [size]="32" /></span>
       <div>
@@ -136,6 +169,24 @@
       </div>
     </div>
   }
+}
+
+@if (observationSent()) {
+  <div class="sheet" role="status">
+    <span class="badge-ok"><app-icon [icon]="icons.ok" [size]="32" /></span>
+    <div>
+      <h2>Motivo enviado</h2>
+      <p>
+        {{
+          teacherNotified()
+            ? 'Tu entrada está registrada y tu docente ya puede leer el motivo.'
+            : 'Tu entrada está registrada con el motivo que escribiste.'
+        }}
+      </p>
+      <small>Ya puedes cerrar esta pestaña.</small>
+      <button class="btn ghost sm" type="button" (click)="closeObservationSent()">Listo</button>
+    </div>
+  </div>
 }
 
 @if (exitResult(); as done) {

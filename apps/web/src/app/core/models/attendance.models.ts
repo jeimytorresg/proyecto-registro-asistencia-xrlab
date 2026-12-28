@@ -8,7 +8,13 @@ export interface AttendanceScanResponse {
   action: AttendanceScanAction;
   attendanceSessionId: string;
   entryAt: string | null;
+  observationRequired: boolean;
   message: string;
+}
+
+export interface AttendanceObservationResponse {
+  attendanceSessionId: string;
+  teacherNotified: boolean;
 }
 
 export interface AttendanceExitResponse {

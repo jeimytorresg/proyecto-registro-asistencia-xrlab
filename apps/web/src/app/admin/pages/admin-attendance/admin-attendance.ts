@@ -1,10 +1,16 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import type { AttendanceListResult, CatalogPeriod } from '../../../core/models/admin-pc4.models';
 import { Alert, Badge, EmptyState, Icon } from '../../../shared/ui';
 import { fmt, SOURCE_OPTIONS, STATUS_OPTIONS } from '../../../shared/format';
 import { Download } from 'lucide-angular';
 import { AdminPc4Service } from '../../../core/services/admin-pc4.service';
+
+const SCHEDULE_FLAG_OPTIONS = [
+  { value: 'OUTSIDE', label: 'Entró fuera de horario' },
+  { value: 'PENDING_OBSERVATION', label: 'Falta el motivo' },
+] as const;
 
 @Component({
   selector: 'app-admin-attendance',
@@ -16,6 +22,7 @@ export class AdminAttendance {
   readonly fmt = fmt;
   readonly statusOptions = STATUS_OPTIONS;
   readonly sourceOptions = SOURCE_OPTIONS;
+  readonly scheduleFlagOptions = SCHEDULE_FLAG_OPTIONS;
   readonly downloadIcon = Download;
 
   private readonly api = inject(AdminPc4Service);
@@ -31,6 +38,7 @@ export class AdminAttendance {
     studentEmail: [''],
     status: [''],
     source: [''],
+    scheduleFlag: [scheduleFlagFrom(inject(ActivatedRoute))],
     dateFrom: [''],
     dateTo: [''],
   });
@@ -62,6 +70,7 @@ export class AdminAttendance {
 
   reset(): void {
     this.form.reset();
+    this.form.controls.scheduleFlag.setValue('');
     void this.load();
   }
 
@@ -73,4 +82,10 @@ export class AdminAttendance {
     const raw = this.form.getRawValue();
     return Object.fromEntries(Object.entries(raw).filter(([, value]) => !!value)) as Record<string, string>;
   }
+}
+
+function scheduleFlagFrom(route: ActivatedRoute): string {
+  const requested = route.snapshot.queryParamMap.get('scheduleFlag');
+
+  return SCHEDULE_FLAG_OPTIONS.find((option) => option.value === requested)?.value ?? '';
 }

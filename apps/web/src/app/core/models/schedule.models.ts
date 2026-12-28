@@ -23,6 +23,12 @@ export interface StudentHomeInfo {
   activePeriod: { id: string; name: string } | null;
   schedule: StudentSchedule | null;
   scheduleRequired: boolean;
+  pendingObservation: PendingObservation | null;
+}
+
+export interface PendingObservation {
+  attendanceSessionId: string;
+  entryAt: string;
 }
 
 export interface ScheduleStatusRow {

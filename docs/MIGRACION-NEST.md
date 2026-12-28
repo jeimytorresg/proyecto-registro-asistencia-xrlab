@@ -16,7 +16,9 @@ pueden correr antes del corte; la 0011 va después del deploy.
    `DATABASE_URL=<neon>`, en orden: `npm run database:migrate:auth`, `database:migrate:first-access`,
    `database:migrate:firebase-hash`, `database:migrate:auth-attempts`, `database:migrate:device-errors` (0008),
    `database:migrate:notifications` (0009), `database:migrate:schedules` (0010) y
-   `database:migrate:absence-notifications` (0012, avisos de inasistencia; solo amplía un CHECK, va antes del deploy).
+   `database:migrate:absence-notifications` (0012, avisos de inasistencia; solo amplía un CHECK, va antes del deploy) y
+   `database:migrate:schedule-check` (0013, motivo de las entradas fuera de horario; agrega tres columnas a
+   `attendance_sessions` y **va antes del deploy**: sin ella fallan el escaneo, la salida y la lista de registros).
 2. **Variables de entorno en Vercel** (Production). Generar los secretos con
    `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`:
    - `NODE_ENV=production`, `DATABASE_URL` (Neon `-pooler`), `PG_POOL_MAX=2`.
