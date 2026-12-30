@@ -77,13 +77,7 @@ export class AccountsService {
        where id = $1`,
       [params.profileId],
     );
-    await client.query(
-      'update refresh_tokens set revoked_at = now() where user_profile_id = $1 and revoked_at is null',
-      [params.profileId],
-    );
-    await client.query('update auth_tokens set used_at = now() where user_profile_id = $1 and used_at is null', [
-      params.profileId,
-    ]);
+    await this.closeSessionsAndLinks(client, params.profileId);
     // Si la cuenta estaba bloqueada por intentos fallidos, el restablecimiento también la libera.
     await client.query('delete from auth_attempts where key = $1', [loginAttemptKey(profile.email)]);
 
@@ -107,6 +101,27 @@ export class AccountsService {
     }
 
     return this.resetAccess(client, { profileId: row.user_profile_id, role: ROLE_BY_TABLE[table] });
+  }
+
+  async retireTeacherAccount(client: PoolClient, profileId: string): Promise<void> {
+    await client.query(
+      `update users_profiles
+       set active = false, password_hash = null, legacy_password_hash = null, legacy_password_salt = null,
+           first_access_enabled = false, sessions_revoked_at = date_trunc('second', now()), updated_at = now()
+       where id = $1 and role = 'TEACHER'`,
+      [profileId],
+    );
+    await this.closeSessionsAndLinks(client, profileId);
+  }
+
+  private async closeSessionsAndLinks(client: PoolClient, profileId: string): Promise<void> {
+    await client.query(
+      'update refresh_tokens set revoked_at = now() where user_profile_id = $1 and revoked_at is null',
+      [profileId],
+    );
+    await client.query('update auth_tokens set used_at = now() where user_profile_id = $1 and used_at is null', [
+      profileId,
+    ]);
   }
 
   private async lockProfile(client: PoolClient, params: { profileId: string; role: UserRole }): Promise<ProfileRow> {

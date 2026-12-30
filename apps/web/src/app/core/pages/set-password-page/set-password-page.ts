@@ -19,8 +19,8 @@ const TOKEN_MAX_LENGTH = 200;
 
       @if (!hasValidToken) {
         <app-alert kind="err" title="Enlace no válido">
-          El enlace no es válido o está incompleto. Pide a un administrador que restablezca tu
-          acceso.
+          El enlace no es válido o está incompleto. Ábrelo completo desde tu correo o pide a un
+          administrador que restablezca tu acceso.
         </app-alert>
         <a class="btn secondary" routerLink="/login">Ir al inicio de sesión</a>
       } @else if (done(); as doneMessage) {

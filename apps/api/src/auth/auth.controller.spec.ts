@@ -4,6 +4,7 @@ import type { AuthService, SessionTokens } from './auth.service';
 import { AuthController } from './auth.controller';
 import type { FirstAccessService } from './first-access.service';
 import type { AuthenticatedUser } from './jwt-auth.guard';
+import type { PasswordLinkService } from './password-link.service';
 import type { RefreshCookie } from './refresh-cookie';
 
 const tokens = { accessToken: 'acc', refreshToken: 'ref', expiresIn: 900, user: { id: 'u-1' } } as unknown as SessionTokens;
@@ -35,13 +36,15 @@ function buildController() {
     login: jest.fn().mockResolvedValue(tokens),
     refresh: jest.fn().mockResolvedValue(tokens),
     logout: jest.fn().mockResolvedValue(undefined),
-    setPassword: jest.fn().mockResolvedValue(undefined),
-    forgotPassword: jest.fn().mockResolvedValue(undefined),
     verifyCurrentPassword: jest.fn().mockResolvedValue(undefined),
   };
   const firstAccess = {
     status: jest.fn().mockResolvedValue('FIRST_ACCESS'),
     complete: jest.fn().mockResolvedValue({ email: 'ana@xrlab.test' }),
+  };
+  const passwordLinks = {
+    request: jest.fn().mockResolvedValue(undefined),
+    complete: jest.fn().mockResolvedValue(undefined),
   };
   const cookies = {
     read: jest.fn((request: { cookieToken: string | null }) => request.cookieToken),
@@ -51,10 +54,11 @@ function buildController() {
   const controller = new AuthController(
     auth as unknown as AuthService,
     firstAccess as unknown as FirstAccessService,
+    passwordLinks as unknown as PasswordLinkService,
     cookies as unknown as RefreshCookie,
   );
 
-  return { controller, auth, firstAccess, cookies };
+  return { controller, auth, firstAccess, passwordLinks, cookies };
 }
 
 describe('AuthController', () => {
@@ -145,17 +149,17 @@ describe('AuthController', () => {
   });
 
   it('setPassword delega con token y contraseña y responde null', async () => {
-    const { controller, auth } = buildController();
+    const { controller, passwordLinks } = buildController();
 
-    await expect(controller.setPassword({ token: 'tok', password: 'Nueva12345' })).resolves.toBeNull();
-    expect(auth.setPassword).toHaveBeenCalledWith('tok', 'Nueva12345');
+    await expect(controller.setPassword({ token: 'tok', password: 'Nueva12345' }, 'req-1')).resolves.toBeNull();
+    expect(passwordLinks.complete).toHaveBeenCalledWith('tok', 'Nueva12345', 'req-1');
   });
 
   it('forgotPassword delega con el correo y responde null', async () => {
-    const { controller, auth } = buildController();
+    const { controller, passwordLinks } = buildController();
 
     await expect(controller.forgotPassword({ email: 'ana@xrlab.test' })).resolves.toBeNull();
-    expect(auth.forgotPassword).toHaveBeenCalledWith('ana@xrlab.test');
+    expect(passwordLinks.request).toHaveBeenCalledWith('ana@xrlab.test');
   });
 
   it('accessStatus envuelve el estado que calcula FirstAccessService', async () => {

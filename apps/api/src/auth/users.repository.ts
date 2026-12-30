@@ -100,17 +100,6 @@ export class UsersRepository {
     return result.rows[0] ? toUser(result.rows[0]) : null;
   }
 
-  async setPasswordHash(id: string, passwordHash: string): Promise<void> {
-    await this.db.query(
-      // La contraseña nueva reemplaza cualquier otra credencial: el hash importado y el primer ingreso pendiente.
-      `update users_profiles
-       set password_hash = $2, legacy_password_hash = null, legacy_password_salt = null,
-           first_access_enabled = false, updated_at = now()
-       where id = $1;`,
-      [id, passwordHash],
-    );
-  }
-
   /** Reemplaza el hash importado de Firebase por argon2id y lo borra: deja de existir una segunda credencial. */
   async upgradeLegacyPassword(id: string, passwordHash: string): Promise<void> {
     await this.db.query(
@@ -118,14 +107,6 @@ export class UsersRepository {
        set password_hash = $2, legacy_password_hash = null, legacy_password_salt = null, updated_at = now()
        where id = $1;`,
       [id, passwordHash],
-    );
-  }
-
-  /** Invalida los access tokens ya emitidos. Truncado al segundo porque el `iat` del JWT está en segundos. */
-  async markSessionsRevoked(id: string): Promise<void> {
-    await this.db.query(
-      `update users_profiles set sessions_revoked_at = date_trunc('second', now()), updated_at = now() where id = $1;`,
-      [id],
     );
   }
 

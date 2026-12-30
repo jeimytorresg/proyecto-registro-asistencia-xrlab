@@ -1,7 +1,7 @@
 export type UserRole = 'ADMIN' | 'TEACHER' | 'STUDENT';
 
 /** FIRST_ACCESS: debe crear su contraseña. PASSWORD: inicia sesión con su contraseña. */
-export type AccessStatus = 'FIRST_ACCESS' | 'PASSWORD';
+export type AccessStatus = 'FIRST_ACCESS' | 'EMAIL_LINK' | 'PASSWORD';
 
 export interface UserProfile {
   id: string;

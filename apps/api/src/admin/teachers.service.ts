@@ -118,6 +118,16 @@ export class TeachersService {
   }
 
   private async updateTeacher(client: PoolClient, id: string, profileId: string, input: SaveTeacherDto): Promise<TeacherRow> {
+    const previous = await client.query<{ user_profile_id: string | null }>(
+      'select user_profile_id from teachers where id = $1 for update',
+      [id],
+    );
+    const previousProfileId = previous.rows[0]?.user_profile_id;
+
+    if (previousProfileId && previousProfileId !== profileId) {
+      await this.accounts.retireTeacherAccount(client, previousProfileId);
+    }
+
     const result = await client.query<TeacherRow>(
       `update teachers set
          user_profile_id = $2, institutional_email = $3, first_name = $4, last_name = $5,

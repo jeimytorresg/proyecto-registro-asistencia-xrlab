@@ -69,6 +69,21 @@ describe('AccountsService', () => {
     });
   });
 
+  describe('retireTeacherAccount', () => {
+    it('desactiva solo cuentas de docente, borra sus credenciales y cierra sesiones y enlaces', async () => {
+      const client = { query: jest.fn().mockResolvedValue({ rows: [] }) };
+
+      await new AccountsService().retireTeacherAccount(client as unknown as PoolClient, 'profile-viejo');
+
+      const statements = client.query.mock.calls.map(([text]) => String(text));
+      expect(statements[0]).toMatch(/active = false, password_hash = null/);
+      expect(statements[0]).toContain("role = 'TEACHER'");
+      expect(statements[1]).toContain('update refresh_tokens');
+      expect(statements[2]).toContain('update auth_tokens');
+      expect(client.query.mock.calls.every(([, params]) => params[0] === 'profile-viejo')).toBe(true);
+    });
+  });
+
   describe('resetRecordAccess', () => {
     it('borra la contraseña, habilita el primer ingreso y cierra todas las sesiones', async () => {
       const { client, calls } = buildClient(

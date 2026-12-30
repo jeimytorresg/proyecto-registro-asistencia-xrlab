@@ -5,7 +5,6 @@ import type { Env } from '../config/env.schema';
 import type { AuthTokensRepository } from './auth-tokens.repository';
 import { AuthService } from './auth.service';
 import type { LoginAttemptsService } from './login-attempts.service';
-import type { MailService } from '../mail/mail.service';
 import { PasswordService } from './password.service';
 import { hashOpaqueToken, TokenService } from './token.service';
 import type { UsersRepository, UserWithCredentials } from './users.repository';
@@ -14,8 +13,6 @@ const CONFIG_VALUES: Record<string, unknown> = {
   JWT_ACCESS_SECRET: 'unit-test-secret-unit-test-secret-0123456789',
   JWT_ACCESS_TTL_S: 900,
   REFRESH_TTL_DAYS: 30,
-  AUTH_TOKEN_TTL_HOURS: 48,
-  APP_BASE_URL: 'https://app.test/',
   // Parámetros del vector de prueba publicado en github.com/firebase/scrypt.
   FIREBASE_HASH_SIGNER_KEY: 'jxspr8Ki0RYycVU8zykbdLGjFQ3McFUH0uiiTvC8pVMXAn210wjLNmdZJzxUECKbm0QsEmYUSDzZvpjeJ9WmXA==',
   FIREBASE_HASH_SALT_SEPARATOR: 'Bw==',
@@ -52,20 +49,16 @@ function buildUser(overrides: Partial<UserWithCredentials> = {}): UserWithCreden
 }
 
 describe('AuthService', () => {
-  let users: jest.Mocked<Pick<UsersRepository, 'findByEmail' | 'findById' | 'setPasswordHash' | 'markSessionsRevoked' | 'upgradeLegacyPassword' | 'touchLastLogin'>>;
+  let users: jest.Mocked<Pick<UsersRepository, 'findByEmail' | 'findById' | 'upgradeLegacyPassword' | 'touchLastLogin'>>;
   let tokensRepo: jest.Mocked<
     Pick<
       AuthTokensRepository,
-      | 'createAuthToken'
-      | 'consumeAuthToken'
       | 'createRefreshToken'
       | 'revokeActiveRefreshToken'
       | 'findFamilyByTokenHash'
       | 'revokeFamily'
-      | 'revokeAllForUser'
     >
   >;
-  let mail: jest.Mocked<Pick<MailService, 'send'>>;
   let attempts: jest.Mocked<Pick<LoginAttemptsService, 'isBlocked' | 'recordFailure' | 'clear'>>;
   let passwords: PasswordService;
   let tokenService: TokenService;
@@ -81,21 +74,15 @@ describe('AuthService', () => {
     users = {
       findByEmail: jest.fn(),
       findById: jest.fn(),
-      setPasswordHash: jest.fn().mockResolvedValue(undefined),
-      markSessionsRevoked: jest.fn().mockResolvedValue(undefined),
       upgradeLegacyPassword: jest.fn().mockResolvedValue(undefined),
       touchLastLogin: jest.fn().mockResolvedValue(undefined),
     };
     tokensRepo = {
-      createAuthToken: jest.fn().mockResolvedValue(undefined),
-      consumeAuthToken: jest.fn(),
       createRefreshToken: jest.fn().mockResolvedValue('family-1'),
       revokeActiveRefreshToken: jest.fn(),
       findFamilyByTokenHash: jest.fn(),
       revokeFamily: jest.fn().mockResolvedValue(undefined),
-      revokeAllForUser: jest.fn().mockResolvedValue(undefined),
     };
-    mail = { send: jest.fn().mockResolvedValue('SENT') };
     attempts = {
       isBlocked: jest.fn().mockResolvedValue(false),
       recordFailure: jest.fn().mockResolvedValue(undefined),
@@ -117,7 +104,6 @@ describe('AuthService', () => {
       tokensRepo as unknown as AuthTokensRepository,
       passwords,
       tokenService,
-      mail as unknown as MailService,
       buildConfig(values),
       attempts as unknown as LoginAttemptsService,
     );
@@ -337,83 +323,6 @@ describe('AuthService', () => {
       tokensRepo.findFamilyByTokenHash.mockResolvedValue(null);
 
       await expect(service.logout('token-inventado-0123456789')).resolves.toBeUndefined();
-    });
-  });
-
-  describe('setPassword', () => {
-    it('guarda un hash argon2 (no la contraseña) y cierra todas las sesiones', async () => {
-      tokensRepo.consumeAuthToken.mockResolvedValue('user-1');
-      users.findById.mockResolvedValue(buildUser());
-
-      await service.setPassword('token-de-invitacion-0123456789', 'nueva-contraseña-1');
-
-      const savedHash = users.setPasswordHash.mock.calls[0]?.[1] ?? '';
-      expect(savedHash).toMatch(/^\$argon2id\$/);
-      expect(savedHash).not.toContain('nueva-contraseña-1');
-      expect(tokensRepo.revokeAllForUser).toHaveBeenCalledWith('user-1');
-      expect(users.markSessionsRevoked).toHaveBeenCalledWith('user-1');
-    });
-
-    it('busca el token por su hash', async () => {
-      tokensRepo.consumeAuthToken.mockResolvedValue('user-1');
-      users.findById.mockResolvedValue(buildUser());
-
-      await service.setPassword('token-de-invitacion-0123456789', 'nueva-contraseña-1');
-
-      expect(tokensRepo.consumeAuthToken).toHaveBeenCalledWith(hashOpaqueToken('token-de-invitacion-0123456789'));
-    });
-
-    it('rechaza un token inválido, vencido o ya usado', async () => {
-      tokensRepo.consumeAuthToken.mockResolvedValue(null);
-
-      await expect(service.setPassword('token-malo-0123456789012', 'nueva-contraseña-1')).rejects.toMatchObject({
-        code: 'AUTH_TOKEN_INVALID',
-      });
-      expect(users.setPasswordHash).not.toHaveBeenCalled();
-    });
-
-    it('rechaza el token si el usuario está inactivo', async () => {
-      tokensRepo.consumeAuthToken.mockResolvedValue('user-1');
-      users.findById.mockResolvedValue(buildUser({ active: false }));
-
-      await expect(service.setPassword('token-de-invitacion-0123456789', 'nueva-contraseña-1')).rejects.toMatchObject(
-        { code: 'AUTH_TOKEN_INVALID' },
-      );
-      expect(users.setPasswordHash).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('forgotPassword', () => {
-    it('envía un correo con enlace y guarda solo el hash del token', async () => {
-      users.findByEmail.mockResolvedValue(buildUser());
-
-      await service.forgotPassword('ana@xrlab.test');
-
-      const sent = mail.send.mock.calls[0]?.[0];
-      const savedHash = tokensRepo.createAuthToken.mock.calls[0]?.[0].tokenHash;
-      const rawToken = new URL(sent?.text.match(/https:\/\/\S+/)?.[0] ?? '').searchParams.get('token') ?? '';
-
-      expect(sent?.to).toBe('ana@xrlab.test');
-      expect(sent?.text).toContain('https://app.test/set-password?token=');
-      expect(savedHash).toBe(hashOpaqueToken(rawToken));
-      expect(tokensRepo.createAuthToken).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'RESET' }));
-    });
-
-    it.each([
-      ['no existe', null],
-      ['está inactiva', buildUser({ active: false })],
-    ])('no envía nada ni falla cuando la cuenta %s', async (_label, user) => {
-      users.findByEmail.mockResolvedValue(user);
-
-      await expect(service.forgotPassword('ana@xrlab.test')).resolves.toBeUndefined();
-      expect(mail.send).not.toHaveBeenCalled();
-    });
-
-    it('no revela fallos del proveedor de correo', async () => {
-      users.findByEmail.mockResolvedValue(buildUser());
-      mail.send.mockRejectedValue(new Error('Resend caído'));
-
-      await expect(service.forgotPassword('ana@xrlab.test')).resolves.toBeUndefined();
     });
   });
 });

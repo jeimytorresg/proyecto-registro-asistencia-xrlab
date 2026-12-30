@@ -77,6 +77,35 @@ describe('validateEnv', () => {
     expect(env.RESEND_API_KEY).toBeUndefined();
   });
 
+  it('el enlace obligatorio para personal está apagado si no se indica', () => {
+    expect(validateEnv(BASE_ENV).STAFF_FIRST_ACCESS_BY_EMAIL).toBe(false);
+    expect(validateEnv({ ...BASE_ENV, STAFF_FIRST_ACCESS_BY_EMAIL: 'true' }).STAFF_FIRST_ACCESS_BY_EMAIL).toBe(true);
+    expect(() => validateEnv({ ...BASE_ENV, STAFF_FIRST_ACCESS_BY_EMAIL: 'si' })).toThrow(/STAFF_FIRST_ACCESS_BY_EMAIL/);
+  });
+
+  it('en producción no arranca con el enlace obligatorio si no puede enviar correos', () => {
+    const production = {
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://xrlab.example.com',
+      STAFF_FIRST_ACCESS_BY_EMAIL: 'true',
+    };
+
+    const complete = {
+      ...production,
+      RESEND_API_KEY: 're_test_key',
+      MAIL_FROM: 'XRLAB <avisos@xrlab.example.com>',
+      APP_BASE_URL: 'https://xrlab.example.com',
+    };
+
+    expect(() => validateEnv(production)).toThrow(/necesita RESEND_API_KEY/);
+    expect(validateEnv(complete).STAFF_FIRST_ACCESS_BY_EMAIL).toBe(true);
+    expect(() => validateEnv({ ...complete, MAIL_FROM: undefined })).toThrow(/MAIL_FROM/);
+    expect(() => validateEnv({ ...complete, MAIL_FROM: 'XRLAB <onboarding@resend.dev>' })).toThrow(/MAIL_FROM/);
+    expect(() => validateEnv({ ...complete, APP_BASE_URL: undefined })).toThrow(/APP_BASE_URL/);
+    expect(() => validateEnv({ ...complete, APP_BASE_URL: 'http://xrlab.example.com' })).toThrow(/APP_BASE_URL/);
+  });
+
   it('valida los parámetros de hash de Firebase con los valores por defecto del proyecto', () => {
     const env = validateEnv(BASE_ENV);
 

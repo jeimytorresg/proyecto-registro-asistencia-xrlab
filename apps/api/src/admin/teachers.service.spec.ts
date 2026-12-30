@@ -31,6 +31,7 @@ function buildService(clientRows: unknown[][] = []) {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const accounts = {
     ensureAccount: jest.fn().mockResolvedValue({ email: 'doc@xrlab.test', firstAccessPending: false }),
+    retireTeacherAccount: jest.fn().mockResolvedValue(undefined),
     resetRecordAccess: jest.fn().mockResolvedValue({ email: 'doc@xrlab.test', firstAccessPending: true }),
   };
   const service = new TeachersService(
@@ -66,13 +67,30 @@ describe('TeachersService.save', () => {
   });
 
   it('con id actualiza y audita TEACHER_UPDATED', async () => {
-    const { service, client, audit } = buildService([[{ id: 'profile-5' }], [teacherRow]]);
+    const { service, client, audit, accounts } = buildService([
+      [{ id: 'profile-5' }],
+      [{ user_profile_id: 'profile-5' }],
+      [teacherRow],
+    ]);
 
     await service.save({ ...input, id: 't-1', active: false }, adminActor);
 
-    expect(sqlOf(client, 1)).toContain('update teachers');
-    expect((client.query.mock.calls[1] as unknown[][])[1]).toEqual(['t-1', 'profile-5', 'doc@xrlab.test', 'Luis', 'Gómez', false]);
+    expect(sqlOf(client, 2)).toContain('update teachers');
+    expect((client.query.mock.calls[2] as unknown[][])[1]).toEqual(['t-1', 'profile-5', 'doc@xrlab.test', 'Luis', 'Gómez', false]);
     expect(audit.record).toHaveBeenCalledWith(client, expect.objectContaining({ action: 'TEACHER_UPDATED' }));
+    expect(accounts.retireTeacherAccount).not.toHaveBeenCalled();
+  });
+
+  it('si se corrige el correo, cierra la cuenta del correo anterior en la misma transacción', async () => {
+    const { service, client, accounts } = buildService([
+      [{ id: 'profile-nuevo' }],
+      [{ user_profile_id: 'profile-viejo' }],
+      [teacherRow],
+    ]);
+
+    await service.save({ ...input, id: 't-1' }, adminActor);
+
+    expect(accounts.retireTeacherAccount).toHaveBeenCalledWith(client, 'profile-viejo');
   });
 
   it('el estado activo por defecto es true', async () => {
