@@ -25,6 +25,7 @@ import {
 import { AuthService, INVALID_REFRESH, type SessionTokens } from './auth.service';
 import { type AccessStatus, FirstAccessService } from './first-access.service';
 import type { AuthenticatedUser } from './jwt-auth.guard';
+import { PasswordLinkService } from './password-link.service';
 import { RefreshCookie } from './refresh-cookie';
 
 export type SessionResponse = Omit<SessionTokens, 'refreshToken'>;
@@ -49,6 +50,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly firstAccess: FirstAccessService,
+    private readonly passwordLinks: PasswordLinkService,
     private readonly cookies: RefreshCookie,
   ) {}
 
@@ -133,8 +135,11 @@ export class AuthController {
   @HttpCode(200)
   @Throttle(LINK_THROTTLE)
   @ResponseMessage('Contraseña actualizada. Ya puede iniciar sesión.')
-  async setPassword(@Body(new ZodBodyPipe(setPasswordSchema)) body: SetPasswordDto): Promise<null> {
-    await this.auth.setPassword(body.token, body.password);
+  async setPassword(
+    @Body(new ZodBodyPipe(setPasswordSchema)) body: SetPasswordDto,
+    @RequestId() requestId: string,
+  ): Promise<null> {
+    await this.passwordLinks.complete(body.token, body.password, requestId);
 
     return null;
   }
@@ -167,7 +172,7 @@ export class AuthController {
   @Throttle(LINK_THROTTLE)
   @ResponseMessage('Si el correo está registrado, recibirá un enlace para restablecer su contraseña.')
   async forgotPassword(@Body(new ZodBodyPipe(forgotPasswordSchema)) body: ForgotPasswordDto): Promise<null> {
-    await this.auth.forgotPassword(body.email);
+    await this.passwordLinks.request(body.email);
 
     return null;
   }

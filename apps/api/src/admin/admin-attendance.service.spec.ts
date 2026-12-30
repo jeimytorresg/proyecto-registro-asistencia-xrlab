@@ -20,6 +20,8 @@ const attendanceRow = {
   status: 'COMPLETED',
   source: 'STUDENT_QR',
   activities: [{ id: 'a-1', description: 'Pruebas' }],
+  entry_within_schedule: false,
+  schedule_observation: 'Vine a practicar',
 };
 
 function buildService(teacherId: string | null = null): {
@@ -71,6 +73,8 @@ describe('AdminAttendanceService.list', () => {
       status: 'COMPLETED',
       source: 'STUDENT_QR',
       activities: [{ id: 'a-1', description: 'Pruebas' }],
+      entryWithinSchedule: false,
+      scheduleObservation: 'Vine a practicar',
     });
   });
 
@@ -82,6 +86,19 @@ describe('AdminAttendanceService.list', () => {
     const [sql, params] = listCalls(query)[0]!;
     expect(sql).toContain('period.is_active = true');
     expect(params).toEqual([20, 0]);
+  });
+
+  it('filtra las entradas fuera de horario y las que siguen sin motivo', async () => {
+    const { service, query } = buildService();
+
+    await service.list(user, { ...baseFilters, scheduleFlag: 'OUTSIDE' });
+    await service.list(user, { ...baseFilters, scheduleFlag: 'PENDING_OBSERVATION' });
+
+    const [outside, pending] = listCalls(query).map(([sql]) => sql);
+    expect(outside).toContain('attendance.entry_within_schedule = false');
+    expect(outside).not.toContain('attendance.schedule_observation is null');
+    expect(pending).toContain('attendance.entry_within_schedule = false');
+    expect(pending).toContain('attendance.schedule_observation is null');
   });
 
   it('limita el límite al máximo por defecto, al mínimo 1 y el offset a 0', async () => {

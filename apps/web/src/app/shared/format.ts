@@ -34,6 +34,7 @@ const AUDIT_ACTION: Record<string, string> = {
   ATTENDANCE_ENTRY_REGISTERED: 'Entrada registrada',
   ATTENDANCE_EXIT_REQUIRES_ACTIVITIES: 'Salida pendiente de actividades',
   ATTENDANCE_EXIT_REGISTERED: 'Salida registrada',
+  ATTENDANCE_SCHEDULE_OBSERVATION: 'Motivo de entrada fuera de horario',
   ATTENDANCE_MANUAL_CREATED: 'Registro manual creado',
   ATTENDANCE_MANUAL_CORRECTED: 'Registro corregido',
   ATTENDANCE_INCOMPLETE_AUTO_VOIDED: 'Sesión incompleta cerrada',

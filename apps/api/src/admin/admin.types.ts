@@ -1,5 +1,8 @@
+export type ScheduleFlag = 'OUTSIDE' | 'PENDING_OBSERVATION';
+
 export interface AttendanceListFilters {
   periodId?: string;
+  scheduleFlag?: ScheduleFlag;
   status?: string;
   source?: string;
   studentEmail?: string;
@@ -22,6 +25,8 @@ export interface AdminAttendanceRow {
   status: string;
   source: string;
   activities: Array<{ id: string; description: string }>;
+  entryWithinSchedule: boolean | null;
+  scheduleObservation: string | null;
 }
 
 export interface AttendanceListResult {

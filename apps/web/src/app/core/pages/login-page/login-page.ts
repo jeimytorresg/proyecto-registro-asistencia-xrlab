@@ -6,12 +6,11 @@ import { Eye, EyeOff } from 'lucide-angular';
 import type { DemoAccount } from '../../../../environments/app-environment';
 import { environment } from '../../../../environments/environment';
 import { Alert, Icon, Rings } from '../../../shared/ui';
-import type { UserRole } from '../../models/auth.models';
+import type { AccessStatus, UserRole } from '../../models/auth.models';
 import { newPasswordProblem, PASSWORD_MIN_LENGTH } from '../../models/password-policy';
 import { AuthService } from '../../services/auth.service';
 
-/** email: pide el correo · password: ingreso normal · first-access: crear contraseña. */
-type LoginStep = 'email' | 'password' | 'first-access';
+type LoginStep = 'email' | 'password' | 'first-access' | 'email-link';
 
 interface StepCopy {
   title: string;
@@ -39,6 +38,25 @@ const STEP_COPY: Record<LoginStep, StepCopy> = {
     submit: 'Crear contraseña e ingresar',
     submitting: 'Guardando…',
   },
+  'email-link': {
+    title: 'Crea tu contraseña',
+    intro: 'Es tu primer ingreso. Te enviaremos un enlace a tu correo para que la crees.',
+    submit: 'Enviarme el enlace',
+    submitting: 'Enviando…',
+  },
+};
+
+const STEP_BY_ACCESS: Record<AccessStatus, LoginStep> = {
+  FIRST_ACCESS: 'first-access',
+  EMAIL_LINK: 'email-link',
+  PASSWORD: 'password',
+};
+
+const FOCUS_BY_STEP: Record<LoginStep, string> = {
+  email: 'email',
+  password: 'password',
+  'first-access': 'new-password',
+  'email-link': 'login-submit',
 };
 
 @Component({
@@ -64,6 +82,7 @@ export class LoginPage {
   readonly step = signal<LoginStep>('email');
   readonly isSubmitting = signal(false);
   readonly submitted = signal(false);
+  readonly linkSent = signal(false);
   readonly error = signal<string | null>(null);
   readonly copy = computed(() => STEP_COPY[this.step()]);
 
@@ -158,6 +177,12 @@ export class LoginPage {
         return;
       }
 
+      if (this.step() === 'email-link') {
+        await this.auth.requestPasswordLink(this.form.controls.email.value);
+        this.linkSent.set(true);
+        return;
+      }
+
       await this.signIn();
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : 'No se pudo iniciar sesión.');
@@ -170,7 +195,7 @@ export class LoginPage {
     const status = await this.auth.getAccessStatus(this.form.controls.email.value);
 
     this.form.patchValue({ password: '', passwordConfirmation: '' });
-    this.goToStep(status === 'FIRST_ACCESS' ? 'first-access' : 'password');
+    this.goToStep(STEP_BY_ACCESS[status]);
   }
 
   private async signIn(): Promise<void> {
@@ -191,10 +216,11 @@ export class LoginPage {
   private goToStep(step: LoginStep, focus = true): void {
     this.step.set(step);
     this.submitted.set(false);
+    this.linkSent.set(false);
     this.error.set(null);
 
     if (focus) {
-      const fieldId = { email: 'email', password: 'password', 'first-access': 'new-password' }[step];
+      const fieldId = FOCUS_BY_STEP[step];
       afterNextRender(() => document.getElementById(fieldId)?.focus(), { injector: this.injector });
     }
   }

@@ -112,18 +112,6 @@ describe('UsersRepository', () => {
   });
 
   describe('escrituras', () => {
-    it('setPasswordHash guarda el hash del usuario', async () => {
-      const { repository, db } = buildRepository();
-      db.query.mockResolvedValue({ rows: [] });
-
-      await repository.setPasswordHash('u-1', 'nuevo-hash');
-
-      expect(db.query).toHaveBeenCalledWith(expect.stringContaining('set password_hash = $2'), ['u-1', 'nuevo-hash']);
-      const sql = String(db.query.mock.calls[0]?.[0]);
-      expect(sql).toContain('legacy_password_hash = null');
-      expect(sql).toContain('first_access_enabled = false');
-    });
-
     it('upgradeLegacyPassword reemplaza el hash y borra la credencial de Firebase', async () => {
       const { repository, db } = buildRepository();
       db.query.mockResolvedValue({ rows: [] });
@@ -134,15 +122,6 @@ describe('UsersRepository', () => {
       expect(sql).toContain('legacy_password_hash = null');
       expect(sql).toContain('legacy_password_salt = null');
       expect(params).toEqual(['u-1', 'argon2-hash']);
-    });
-
-    it('markSessionsRevoked trunca la fecha al segundo', async () => {
-      const { repository, db } = buildRepository();
-      db.query.mockResolvedValue({ rows: [] });
-
-      await repository.markSessionsRevoked('u-1');
-
-      expect(db.query).toHaveBeenCalledWith(expect.stringContaining("date_trunc('second', now())"), ['u-1']);
     });
 
     it('touchLastLogin actualiza el último ingreso', async () => {

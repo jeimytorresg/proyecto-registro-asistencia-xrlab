@@ -2,15 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiError } from '../common/api-error';
 import type { Env } from '../config/env.schema';
-import { AuthTokensRepository, type AuthTokenPurpose } from './auth-tokens.repository';
+import { AuthTokensRepository } from './auth-tokens.repository';
 import { type FirebaseHashConfig, verifyFirebaseScrypt } from './firebase-scrypt';
 import { LOGIN_WINDOW_MINUTES, LoginAttemptsService } from './login-attempts.service';
-import { MailService } from '../mail/mail.service';
 import { PasswordService } from './password.service';
 import { hashOpaqueToken, TokenService } from './token.service';
 import { toPublicProfile, UsersRepository, type UserProfile, type UserWithCredentials } from './users.repository';
 
-const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 
 export interface SessionTokens {
@@ -35,22 +33,6 @@ const TOO_MANY_ATTEMPTS = (): ApiError =>
     `Demasiados intentos fallidos con este correo. Espere ${LOGIN_WINDOW_MINUTES} minutos o pida al administrador que restablezca su acceso.`,
   );
 
-const INVALID_LINK = (): ApiError =>
-  new ApiError(400, 'AUTH_TOKEN_INVALID', 'El enlace no es válido o ya expiró. Solicite uno nuevo.');
-
-const MAIL_COPY: Record<AuthTokenPurpose, { subject: string; intro: string; path: string }> = {
-  INVITE: {
-    subject: 'Bienvenido a XRLAB: defina su contraseña',
-    intro: 'Se creó una cuenta para usted en XRLAB. Defina su contraseña con este enlace:',
-    path: '/set-password',
-  },
-  RESET: {
-    subject: 'XRLAB: restablecer contraseña',
-    intro: 'Recibimos una solicitud para restablecer su contraseña. Use este enlace:',
-    path: '/set-password',
-  },
-};
-
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -60,7 +42,6 @@ export class AuthService {
     private readonly tokensRepo: AuthTokensRepository,
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
-    private readonly mail: MailService,
     private readonly config: ConfigService<Env, true>,
     private readonly attempts: LoginAttemptsService,
   ) {}
@@ -136,38 +117,6 @@ export class AuthService {
     }
   }
 
-  /** Define la contraseña a partir de un token de invitación o reset (un solo uso) y cierra todas las sesiones. */
-  async setPassword(token: string, password: string): Promise<void> {
-    const userId = await this.tokensRepo.consumeAuthToken(hashOpaqueToken(token));
-
-    if (!userId) {
-      throw INVALID_LINK();
-    }
-
-    const user = await this.users.findById(userId);
-
-    if (!user?.active) {
-      throw INVALID_LINK();
-    }
-
-    await this.users.setPasswordHash(userId, await this.passwords.hash(password));
-    await this.tokensRepo.revokeAllForUser(userId);
-    await this.users.markSessionsRevoked(userId);
-  }
-
-  /** Siempre termina sin error, exista o no la cuenta, para no revelar qué correos están registrados. */
-  async forgotPassword(email: string): Promise<void> {
-    try {
-      const user = await this.users.findByEmail(email);
-
-      if (user?.active) {
-        await this.sendAuthLink(user, 'RESET');
-      }
-    } catch (error) {
-      this.logger.error(`No se pudo procesar el restablecimiento: ${describeError(error)}`);
-    }
-  }
-
   /** argon2id si la cuenta ya lo tiene; si no, el hash importado de Firebase, que se reemplaza al acertar. */
   private async verifyPassword(user: UserWithCredentials, password: string): Promise<boolean> {
     if (user.passwordHash) {
@@ -210,28 +159,6 @@ export class AuthService {
     };
   }
 
-  private async sendAuthLink(user: UserWithCredentials, purpose: AuthTokenPurpose): Promise<void> {
-    const { token, hash } = this.tokens.generateOpaqueToken();
-    const ttlHours = this.config.get('AUTH_TOKEN_TTL_HOURS', { infer: true });
-
-    await this.tokensRepo.createAuthToken({
-      userProfileId: user.id,
-      purpose,
-      tokenHash: hash,
-      expiresAt: new Date(Date.now() + ttlHours * MS_PER_HOUR),
-    });
-
-    const copy = MAIL_COPY[purpose];
-    const baseUrl = this.config.get('APP_BASE_URL', { infer: true }).replace(/\/+$/, '');
-    const link = `${baseUrl}${copy.path}?token=${encodeURIComponent(token)}`;
-
-    await this.mail.send({
-      to: user.email,
-      subject: copy.subject,
-      text: `Hola ${user.firstName},\n\n${copy.intro}\n${link}\n\nEl enlace vence en ${ttlHours} horas y solo puede usarse una vez.`,
-    });
-  }
-
   private async issueSession(user: UserWithCredentials, familyId?: string): Promise<SessionTokens> {
     const refresh = this.tokens.generateOpaqueToken();
     const refreshDays = this.config.get('REFRESH_TTL_DAYS', { infer: true });
@@ -250,8 +177,4 @@ export class AuthService {
       user: toPublicProfile(user),
     };
   }
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : 'error desconocido';
 }

@@ -6,11 +6,14 @@ import { ApiError } from '../common/api-error';
 import { DatabaseService } from '../database/database.service';
 import { QrTokenService } from '../qr/qr-token.service';
 import type { QrTokenPayload } from '../qr/qr-token.types';
+import { AttendanceObservationService, isObservationPending, type ObservationState } from './attendance-observation.service';
+import { loadActiveStudent } from './attendance-student';
 
 export interface AttendanceScanResult {
   action: 'ENTRY_REGISTERED' | 'EXIT_REQUIRES_ACTIVITIES';
   attendanceSessionId: string;
   entryAt: string | null;
+  observationRequired: boolean;
   message: string;
 }
 
@@ -30,10 +33,6 @@ export interface AttendanceActor {
   clientInfo?: unknown;
 }
 
-interface StudentRow {
-  id: string;
-  active: boolean;
-}
 interface KioskRow {
   id: string;
   active: boolean;
@@ -42,16 +41,18 @@ interface KioskSessionRow {
   id: string;
   status: 'ACTIVE' | 'CLOSED' | 'EXPIRED';
 }
-interface OpenAttendanceRow {
+interface AttendanceRow {
   id: string;
   entry_at: Date;
 }
-interface CompletedAttendanceRow extends OpenAttendanceRow {
+type OpenAttendanceRow = AttendanceRow & ObservationState & { academic_period_id: string };
+interface CompletedAttendanceRow extends AttendanceRow {
   exit_at: Date;
   duration_minutes: number;
 }
 
 const UNIQUE_VIOLATION = '23505';
+const SERIALIZATION_FAILURE = '40001';
 const EXIT_INTENT_WINDOW = '10 minutes';
 
 const hasPgCode = (error: unknown, code: string): boolean =>
@@ -63,18 +64,17 @@ export class AttendanceService {
     private readonly db: DatabaseService,
     private readonly audit: AuditService,
     private readonly qr: QrTokenService,
+    private readonly observations: AttendanceObservationService,
   ) {}
 
   async scan(qrToken: string, actor: AttendanceActor): Promise<AttendanceScanResult> {
     const qrPayload = this.qr.verify(qrToken);
 
     try {
-      return await this.db.withTransaction(async (client) => {
-        await client.query('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
-
+      return await this.inSerializableTransaction(async (client) => {
         const { kiosk, kioskSession } = await this.loadQrContext(client, qrPayload);
-        const student = await this.loadStudent(client, actor.userProfileId);
-        const { id: period } = await loadActivePeriod(client);
+        const student = await loadActiveStudent(client, actor.userProfileId);
+        const { id: period, txNow } = await loadActivePeriod(client);
         const { teacherId } = await requireTutor(client, student.id, period);
         const open = await this.findOpenAttendance(client, student.id);
         const usage = { qrPayload, kioskId: kiosk.id, kioskSessionId: kioskSession.id, studentId: student.id };
@@ -89,17 +89,21 @@ export class AttendanceService {
             action: 'EXIT_REQUIRES_ACTIVITIES',
             attendanceSessionId: open.id,
             entryAt: open.entry_at.toISOString(),
+            observationRequired: isObservationPending(open),
             message: 'Tiene una entrada abierta. Registre las actividades para confirmar la salida.',
           } satisfies AttendanceScanResult;
         }
 
-        const inserted = await client.query<OpenAttendanceRow>(
+        const withinSchedule = await this.observations.evaluate(client, student.id, period, txNow);
+        const observationRequired = withinSchedule === false;
+        const inserted = await client.query<AttendanceRow>(
           `insert into attendance_sessions (
-             student_id, academic_period_id, teacher_id, kiosk_id, entry_at, status, source, created_by_user_id
+             student_id, academic_period_id, teacher_id, kiosk_id, entry_at, status, source, created_by_user_id,
+             entry_within_schedule
            )
-           values ($1, $2, $3, $4, now(), 'OPEN', 'STUDENT_QR', $5)
+           values ($1, $2, $3, $4, now(), 'OPEN', 'STUDENT_QR', $5, $6)
            returning id, entry_at`,
-          [student.id, period, teacherId, kiosk.id, actor.userProfileId],
+          [student.id, period, teacherId, kiosk.id, actor.userProfileId, withinSchedule],
         );
         const attendance = inserted.rows[0]!;
 
@@ -108,6 +112,7 @@ export class AttendanceService {
           newData: {
             attendanceSessionId: attendance.id,
             entryAt: attendance.entry_at.toISOString(),
+            withinSchedule,
             qr: qrPayload,
             clientInfo: actor.clientInfo ?? null,
           },
@@ -117,7 +122,10 @@ export class AttendanceService {
           action: 'ENTRY_REGISTERED',
           attendanceSessionId: attendance.id,
           entryAt: attendance.entry_at.toISOString(),
-          message: 'Entrada registrada correctamente.',
+          observationRequired,
+          message: observationRequired
+            ? 'Entrada registrada fuera de tu horario. Escribe el motivo para tu docente.'
+            : 'Entrada registrada correctamente.',
         } satisfies AttendanceScanResult;
       });
     } catch (error) {
@@ -129,8 +137,24 @@ export class AttendanceService {
     }
   }
 
+  private async inSerializableTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    try {
+      return await this.db.withTransaction(async (client) => {
+        await client.query('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+
+        return work(client);
+      });
+    } catch (error) {
+      if (hasPgCode(error, SERIALIZATION_FAILURE)) {
+        throw new ApiError(409, 'ATTENDANCE_CHANGED', 'Tu registro cambió mientras lo enviabas. Inténtalo de nuevo.');
+      }
+
+      throw error;
+    }
+  }
+
   async completeExit(
-    input: { qrToken: string; attendanceSessionId: string; activities: string[] },
+    input: { qrToken: string; attendanceSessionId: string; activities: string[]; observation?: string },
     actor: AttendanceActor,
   ): Promise<AttendanceExitResult> {
     const activities = input.activities.map((activity) => activity.trim()).filter((activity) => activity.length > 0);
@@ -141,11 +165,9 @@ export class AttendanceService {
 
     const qrPayload = this.qr.verify(input.qrToken, { allowExpired: true });
 
-    return this.db.withTransaction(async (client) => {
-      await client.query('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
-
+    const { exit, emailIds } = await this.inSerializableTransaction(async (client) => {
       const { kiosk, kioskSession } = await this.loadQrContext(client, qrPayload);
-      const student = await this.loadStudent(client, actor.userProfileId);
+      const student = await loadActiveStudent(client, actor.userProfileId);
       const { id: period } = await loadActivePeriod(client);
 
       await requireTutor(client, student.id, period);
@@ -157,7 +179,7 @@ export class AttendanceService {
       });
 
       const openResult = await client.query<OpenAttendanceRow>(
-        `select id, entry_at from attendance_sessions
+        `select id, academic_period_id, entry_at, entry_within_schedule, schedule_observation from attendance_sessions
          where id = $1 and student_id = $2 and status = 'OPEN' for update`,
         [input.attendanceSessionId, student.id],
       );
@@ -166,6 +188,26 @@ export class AttendanceService {
       if (!open) {
         throw new ApiError(409, 'NO_OPEN_SESSION', 'No existe una entrada abierta para confirmar la salida.');
       }
+
+      const observationPending = isObservationPending(open);
+
+      if (observationPending && !input.observation) {
+        throw new ApiError(
+          422,
+          'OBSERVATION_REQUIRED',
+          'Entraste fuera de tu horario. Escribe el motivo para confirmar la salida.',
+        );
+      }
+
+      const notified =
+        observationPending && input.observation
+          ? await this.observations.attach(client, {
+              session: { id: open.id, periodId: open.academic_period_id, entryAt: open.entry_at },
+              student,
+              observation: input.observation,
+              actor,
+            })
+          : null;
 
       const completedResult = await client.query<CompletedAttendanceRow>(
         `update attendance_sessions
@@ -208,7 +250,7 @@ export class AttendanceService {
         },
       });
 
-      return {
+      const result: AttendanceExitResult = {
         action: 'EXIT_REGISTERED',
         attendanceSessionId: completed.id,
         entryAt: completed.entry_at.toISOString(),
@@ -216,8 +258,14 @@ export class AttendanceService {
         durationMinutes: completed.duration_minutes,
         activities,
         message: 'Salida registrada correctamente.',
-      } satisfies AttendanceExitResult;
+      };
+
+      return { exit: result, emailIds: notified?.emailIds ?? [] };
     });
+
+    await this.observations.sendNow(emailIds);
+
+    return exit;
   }
 
   private async loadQrContext(
@@ -246,23 +294,10 @@ export class AttendanceService {
     return { kiosk, kioskSession };
   }
 
-  private async loadStudent(client: PoolClient, userProfileId: string): Promise<StudentRow> {
-    const result = await client.query<StudentRow>(
-      'select id, active from students where user_profile_id = $1 for update',
-      [userProfileId],
-    );
-    const student = result.rows[0];
-
-    if (!student?.active) {
-      throw new ApiError(403, 'STUDENT_INACTIVE', 'El estudiante no existe o está inactivo.');
-    }
-
-    return student;
-  }
-
   private async findOpenAttendance(client: PoolClient, studentId: string): Promise<OpenAttendanceRow | undefined> {
     const result = await client.query<OpenAttendanceRow>(
-      `select id, entry_at from attendance_sessions where student_id = $1 and status = 'OPEN' for update`,
+      `select id, academic_period_id, entry_at, entry_within_schedule, schedule_observation
+       from attendance_sessions where student_id = $1 and status = 'OPEN' for update`,
       [studentId],
     );
 

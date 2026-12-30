@@ -11,6 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import type { Queryable } from '../notifications/notifications.types';
 import { type ScheduleBlock, weeklyMinutes } from './schedule-rules';
 import {
+  findPendingObservation,
   findScheduleForStudentPeriod,
   insertSchedule,
   listScheduleStatus,
@@ -58,6 +59,7 @@ export class SchedulesService {
       activePeriod,
       schedule,
       scheduleRequired: activePeriod !== null && schedule === null,
+      pendingObservation: await findPendingObservation(this.db, student.id),
     };
   }
 

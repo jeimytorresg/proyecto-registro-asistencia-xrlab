@@ -10,6 +10,7 @@ import { FirstAccessService } from './first-access.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { LoginAttemptsService } from './login-attempts.service';
 import { MailModule } from '../mail/mail.module';
+import { PasswordLinkService } from './password-link.service';
 import { PasswordService } from './password.service';
 import { RefreshCookie } from './refresh-cookie';
 import { TokenService } from './token.service';
@@ -35,6 +36,7 @@ import { UsersRepository } from './users.repository';
     FirstAccessService,
     JwtAuthGuard,
     LoginAttemptsService,
+    PasswordLinkService,
     PasswordService,
     RefreshCookie,
     TokenService,

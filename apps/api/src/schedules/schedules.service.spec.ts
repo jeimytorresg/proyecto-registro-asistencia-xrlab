@@ -65,6 +65,7 @@ describe('SchedulesService', () => {
         activePeriod: { id: 'p-1', name: '2026-2' },
         schedule: null,
         scheduleRequired: true,
+        pendingObservation: null,
       });
     });
 
@@ -88,6 +89,20 @@ describe('SchedulesService', () => {
 
       expect(home.scheduleRequired).toBe(false);
       expect(home.schedule?.blocks).toEqual(blocks);
+    });
+
+    it('devuelve la entrada fuera de horario que sigue sin motivo', async () => {
+      const { service, query } = build([
+        [/from students/, { rows: [studentRow] }],
+        PERIOD,
+        [/from attendance_sessions/, { rows: [{ id: 'att-1', entry_at: new Date('2026-12-01T18:00:00.000Z') }] }],
+      ]);
+
+      await expect(service.home('u-st')).resolves.toMatchObject({
+        pendingObservation: { attendanceSessionId: 'att-1', entryAt: '2026-12-01T18:00:00.000Z' },
+      });
+      const call = query.mock.calls.find(([text]) => /from attendance_sessions/.test(text as string));
+      expect((call as unknown as [string, unknown[]])[1]).toEqual(['st-1']);
     });
 
     it('rechaza a un estudiante inactivo', async () => {

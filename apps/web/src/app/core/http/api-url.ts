@@ -3,6 +3,7 @@ import { environment } from '../../../environments/environment';
 const PUBLIC_AUTH_PATHS: ReadonlySet<string> = new Set([
   '/auth/access-status',
   '/auth/first-access',
+  '/auth/forgot-password',
   '/auth/login',
   '/auth/refresh',
   '/auth/logout',

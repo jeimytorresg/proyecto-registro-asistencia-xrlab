@@ -27,6 +27,10 @@ const envSchema = z
     ABSENCE_NOTICE_FREQUENCY: z.enum(['WEEKLY', 'DAILY']).default('WEEKLY'),
     // Vercel Cron la envía como `Authorization: Bearer`. Sin ella, /api/jobs/daily responde 503.
     CRON_SECRET: z.string().min(32, 'CRON_SECRET debe tener al menos 32 caracteres').optional(),
+    STAFF_FIRST_ACCESS_BY_EMAIL: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
     QR_SIGNING_KEY: z.string().min(32, 'QR_SIGNING_KEY debe tener al menos 32 caracteres'),
     QR_TOKEN_TTL_SECONDS: z.coerce.number().int().min(1).default(30),
     QR_BATCH_SECONDS: z.coerce.number().int().min(1).default(60),
@@ -51,6 +55,33 @@ const envSchema = z
         code: 'custom',
         path: ['CORS_ORIGINS'],
         message: 'CORS_ORIGINS es obligatorio en producción',
+      });
+      return z.NEVER;
+    }
+
+    if (raw.NODE_ENV === 'production' && raw.STAFF_FIRST_ACCESS_BY_EMAIL && !raw.RESEND_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['STAFF_FIRST_ACCESS_BY_EMAIL'],
+        message: 'STAFF_FIRST_ACCESS_BY_EMAIL necesita RESEND_API_KEY para enviar los enlaces',
+      });
+      return z.NEVER;
+    }
+
+    if (raw.NODE_ENV === 'production' && raw.STAFF_FIRST_ACCESS_BY_EMAIL && /@resend\.dev>?\s*$/i.test(raw.MAIL_FROM)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAIL_FROM'],
+        message: 'STAFF_FIRST_ACCESS_BY_EMAIL necesita un MAIL_FROM con un dominio verificado, no @resend.dev',
+      });
+      return z.NEVER;
+    }
+
+    if (raw.NODE_ENV === 'production' && raw.STAFF_FIRST_ACCESS_BY_EMAIL && !raw.APP_BASE_URL.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['APP_BASE_URL'],
+        message: 'STAFF_FIRST_ACCESS_BY_EMAIL necesita APP_BASE_URL con la dirección https de la web',
       });
       return z.NEVER;
     }

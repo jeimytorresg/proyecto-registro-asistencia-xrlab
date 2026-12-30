@@ -24,6 +24,7 @@ export interface ManualRecordResult {
 
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
 const MAX_FUTURE_MS = 5 * 60 * 1000;
+const SAME_ENTRY_SQL = `student_id = $2 and date_trunc('minute', entry_at) = date_trunc('minute', $6::timestamptz)`;
 const DURATION_SQL = 'greatest(floor(extract(epoch from ($7::timestamptz - $6::timestamptz)) / 60)::int, 0)';
 
 /** Alta y corrección manual de asistencias por ADMIN o docente (con motivo obligatorio y auditoría). */
@@ -191,9 +192,12 @@ export class ManualRecordsService {
     await client.query(
       `update attendance_sessions set
          student_id = $2, academic_period_id = $3, teacher_id = $4, kiosk_id = $5,
-         entry_at = $6, exit_at = $7, duration_minutes = ${DURATION_SQL},
+         entry_at = $6::timestamptz, exit_at = $7, duration_minutes = ${DURATION_SQL},
          status = 'MANUAL_CORRECTED', source = $8, manual_reason = $9,
-         created_by_user_id = $10, updated_at = now()
+         created_by_user_id = $10, updated_at = now(),
+         entry_within_schedule = case when ${SAME_ENTRY_SQL} then entry_within_schedule end,
+         schedule_observation = case when ${SAME_ENTRY_SQL} then schedule_observation end,
+         schedule_observation_at = case when ${SAME_ENTRY_SQL} then schedule_observation_at end
        where id = $1`,
       [id, ...values, source, reason, actor.userProfileId],
     );

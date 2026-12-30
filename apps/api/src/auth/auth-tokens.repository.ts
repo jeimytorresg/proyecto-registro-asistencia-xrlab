@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database/database.service';
 
 export type AuthTokenPurpose = 'INVITE' | 'RESET';
+
+export const LINK_WAIT_MINUTES = 5;
+export const LINKS_PER_ACCOUNT_PER_DAY = 5;
 
 export interface RefreshTokenRecord {
   id: string;
@@ -13,37 +17,63 @@ export interface RefreshTokenRecord {
 export class AuthTokensRepository {
   constructor(private readonly db: DatabaseService) {}
 
-  /** Crea un token de invitación/reset e invalida los anteriores sin usar del mismo propósito. */
-  async createAuthToken(params: {
+  async issueAuthToken(params: {
     userProfileId: string;
     purpose: AuthTokenPurpose;
     tokenHash: string;
     expiresAt: Date;
-  }): Promise<void> {
-    await this.db.withTransaction(async (client) => {
-      await client.query(
-        `update auth_tokens set used_at = now()
-         where user_profile_id = $1 and purpose = $2 and used_at is null;`,
-        [params.userProfileId, params.purpose],
+  }): Promise<boolean> {
+    return this.db.withTransaction(async (client) => {
+      await client.query('select id from users_profiles where id = $1 for update;', [params.userProfileId]);
+      const recent = await client.query<{ waiting: boolean; today: number }>(
+        `select
+           coalesce(bool_or(used_at is null and created_at > now() - make_interval(mins => $2)), false) as waiting,
+           count(*)::int as today
+         from auth_tokens
+         where user_profile_id = $1 and created_at > now() - interval '24 hours';`,
+        [params.userProfileId, LINK_WAIT_MINUTES],
       );
+      const { waiting = false, today = 0 } = recent.rows[0] ?? {};
+
+      if (waiting || today >= LINKS_PER_ACCOUNT_PER_DAY) {
+        return false;
+      }
+
+      await client.query('update auth_tokens set used_at = now() where user_profile_id = $1 and used_at is null;', [
+        params.userProfileId,
+      ]);
       await client.query(
         `insert into auth_tokens (user_profile_id, purpose, token_hash, expires_at)
          values ($1, $2, $3, $4);`,
         [params.userProfileId, params.purpose, params.tokenHash, params.expiresAt],
       );
+
+      return true;
     });
   }
 
-  /** Marca el token como usado de forma atómica. Devuelve el usuario dueño o `null` si no es válido. */
-  async consumeAuthToken(tokenHash: string): Promise<string | null> {
+  async discardAuthToken(tokenHash: string): Promise<void> {
+    await this.db.query('update auth_tokens set used_at = now() where token_hash = $1 and used_at is null;', [tokenHash]);
+  }
+
+  async findAuthTokenOwner(tokenHash: string): Promise<string | null> {
     const result = await this.db.query<{ user_profile_id: string }>(
-      `update auth_tokens set used_at = now()
-       where token_hash = $1 and used_at is null and expires_at > now()
-       returning user_profile_id;`,
+      'select user_profile_id from auth_tokens where token_hash = $1 and used_at is null and expires_at > now();',
       [tokenHash],
     );
 
     return result.rows[0]?.user_profile_id ?? null;
+  }
+
+  async consumeAuthToken(client: PoolClient, tokenHash: string): Promise<boolean> {
+    const result = await client.query<{ id: string }>(
+      `update auth_tokens set used_at = now()
+       where token_hash = $1 and used_at is null and expires_at > now()
+       returning id;`,
+      [tokenHash],
+    );
+
+    return result.rows.length > 0;
   }
 
   /** Guarda un refresh token. Sin `familyId` abre una familia nueva; devuelve el `family_id`. */
@@ -93,10 +123,13 @@ export class AuthTokensRepository {
     );
   }
 
-  async revokeAllForUser(userProfileId: string): Promise<void> {
-    await this.db.query(
-      `update refresh_tokens set revoked_at = now() where user_profile_id = $1 and revoked_at is null;`,
+  async revokeAllForUser(client: PoolClient, userProfileId: string): Promise<void> {
+    await client.query(
+      'update refresh_tokens set revoked_at = now() where user_profile_id = $1 and revoked_at is null;',
       [userProfileId],
     );
+    await client.query('update auth_tokens set used_at = now() where user_profile_id = $1 and used_at is null;', [
+      userProfileId,
+    ]);
   }
 }

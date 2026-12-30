@@ -1,0 +1,37 @@
+<form class="stack" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (error(); as currentError) {
+    <app-alert kind="err" title="No se pudo enviar el motivo">{{ currentError }}</app-alert>
+  }
+
+  <p>
+    Tu entrada quedó registrada el <strong>{{ fmt.date(entryAt()) }}</strong> a las
+    <strong>{{ fmt.time(entryAt()) }}</strong>.
+  </p>
+
+  <div class="field">
+    <label for="observation">¿Por qué viniste fuera de tu horario?</label>
+    <textarea
+      id="observation"
+      rows="5"
+      formControlName="observation"
+      placeholder="Ejemplo: vine a terminar la práctica que dejamos pendiente el lunes"
+      [attr.maxlength]="maxLength"
+      [attr.aria-invalid]="invalid() ? 'true' : null"
+      [attr.aria-describedby]="invalid() ? 'observation-error' : 'observation-hint'"
+    ></textarea>
+    @if (invalid()) {
+      <span class="error" id="observation-error">Escribe al menos {{ minLength }} caracteres.</span>
+    } @else {
+      <span class="hint" id="observation-hint">Se lo enviaremos a tu docente.</span>
+    }
+  </div>
+
+  <div class="actions">
+    <button class="btn" type="submit" [disabled]="busy()" [attr.aria-busy]="busy()">
+      {{ busy() ? 'Enviando…' : 'Enviar motivo' }}
+    </button>
+    <button class="btn ghost" type="button" [disabled]="busy()" (click)="postponed.emit()">
+      Escribirlo después
+    </button>
+  </div>
+</form>

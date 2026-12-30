@@ -103,9 +103,22 @@
         }
       }
 
-      <button class="btn block submit" type="submit" [disabled]="isSubmitting()" [attr.aria-busy]="isSubmitting()">
-        {{ isSubmitting() ? copy().submitting : copy().submit }}
-      </button>
+      @if (linkSent()) {
+        <app-alert kind="ok" title="Revisa tu correo">
+          Te enviamos un enlace para crear tu contraseña. Si no llega en 5 minutos, busca en correo no deseado o
+          vuelve a pedirlo.
+        </app-alert>
+      } @else {
+        <button
+          class="btn block submit"
+          id="login-submit"
+          type="submit"
+          [disabled]="isSubmitting()"
+          [attr.aria-busy]="isSubmitting()"
+        >
+          {{ isSubmitting() ? copy().submitting : copy().submit }}
+        </button>
+      }
 
       @if (step() !== 'email') {
         <button class="btn ghost block" type="button" [disabled]="isSubmitting()" (click)="changeEmail()">

@@ -188,6 +188,14 @@ export class AuthService {
     }
   }
 
+  async requestPasswordLink(email: string): Promise<void> {
+    try {
+      await this.post<null>('/auth/forgot-password', { email: email.trim() });
+    } catch (error) {
+      throw new Error(apiErrorMessage(error, 'No pudimos enviarte el enlace. Inténtalo de nuevo.'));
+    }
+  }
+
   async completeFirstAccess(
     email: string,
     password: string,

@@ -16,7 +16,7 @@ import type {
   AttendanceScanResponse,
 } from '../../../core/models/attendance.models';
 import { apiErrorCode } from '../../../core/http/api-errors';
-import type { ScheduleBlock, StudentSchedule } from '../../../core/models/schedule.models';
+import type { PendingObservation, ScheduleBlock, StudentSchedule } from '../../../core/models/schedule.models';
 import { PendingScanStore } from '../../../core/qr/pending-scan.store';
 import { extractQrToken } from '../../../core/qr/qr-link';
 import { AttendanceService } from '../../../core/services/attendance.service';
@@ -26,19 +26,23 @@ import { fmt } from '../../../shared/format';
 import { ScheduleForm, type ScheduleSubmission } from '../../../shared/schedule/schedule-form/schedule-form';
 import { ScheduleSummary } from '../../../shared/schedule/schedule-summary';
 import { Alert, Confirm, Icon, Rings } from '../../../shared/ui';
+import { ObservationForm } from '../../components/observation-form/observation-form';
 import { QrScannerPanel } from '../../components/qr-scanner-panel/qr-scanner-panel';
+import { isObservationValid, OBSERVATION_MAX_LENGTH, OBSERVATION_MIN_LENGTH } from '../../observation/observation-rules';
 
 interface ExitContext {
   qrToken: string;
   attendanceSessionId: string;
   entryAt: string | null;
+  observationRequired: boolean;
 }
 
+const ALREADY_SOLVED_CODES = new Set(['OBSERVATION_ALREADY_SUBMITTED', 'OBSERVATION_NOT_REQUIRED', 'ATTENDANCE_NOT_FOUND']);
 const SCAN_ERROR = 'No se pudo procesar el QR escaneado. Inténtalo de nuevo.';
 
 @Component({
   selector: 'app-student-home',
-  imports: [ReactiveFormsModule, Alert, Icon, Rings, QrScannerPanel, ScheduleForm, ScheduleSummary],
+  imports: [ReactiveFormsModule, Alert, Icon, Rings, ObservationForm, QrScannerPanel, ScheduleForm, ScheduleSummary],
   templateUrl: './student-home.html',
   styleUrl: './student-home.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -67,6 +71,22 @@ export class StudentHome implements OnInit {
   readonly scheduleJustSaved = signal(false);
   readonly periodName = signal<string | null>(null);
 
+  readonly pendingObservation = signal<PendingObservation | null>(null);
+  readonly savingObservation = signal(false);
+  readonly observationError = signal<string | null>(null);
+  readonly observationSent = signal(false);
+  readonly teacherNotified = signal(false);
+  readonly observationMinLength = OBSERVATION_MIN_LENGTH;
+  readonly observationMaxLength = OBSERVATION_MAX_LENGTH;
+
+  readonly title = computed(() => {
+    if (this.exitContext()) {
+      return 'Confirmar salida';
+    }
+
+    return this.pendingObservation() ? 'Entraste fuera de tu horario' : 'Escanear QR';
+  });
+
   readonly isSubmitting = signal(false);
   readonly error = signal<string | null>(null);
   readonly result = signal<AttendanceScanResponse | null>(null);
@@ -79,10 +99,12 @@ export class StudentHome implements OnInit {
 
   readonly activityForm = this.fb.nonNullable.group({
     activitiesText: ['', [Validators.required]],
+    observation: [''],
   });
 
   /** Error del campo de actividades: solo después de intentar enviar. */
   readonly activitiesInvalid = signal(false);
+  readonly exitObservationInvalid = signal(false);
 
   private lastScannedToken = '';
 
@@ -91,30 +113,85 @@ export class StudentHome implements OnInit {
     this.activityForm.controls.activitiesText.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.activitiesInvalid.set(false));
+    this.activityForm.controls.observation.valueChanges
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.exitObservationInvalid.set(false));
   }
 
   async ngOnInit(): Promise<void> {
-    await this.loadSchedule();
-
+    const pending = await this.loadHome();
     const pendingToken = this.pendingScan.take();
 
     // Con el horario pendiente, el QR de un enlace no se usa: ya habrá vencido cuando termine de llenarlo.
     if (pendingToken && !this.needsSchedule()) {
-      void this.handleScannedToken(pendingToken);
+      await this.handleScannedToken(pendingToken);
+    }
+
+    if (!this.exitContext() && !this.pendingObservation()) {
+      this.pendingObservation.set(pending);
     }
   }
 
   /** Si falla la consulta, la pantalla sigue con el escáner: el servidor decide si se puede registrar. */
-  private async loadSchedule(): Promise<void> {
+  private async loadHome(): Promise<PendingObservation | null> {
     try {
       const home = await this.scheduleService.studentHome();
 
       this.schedule.set(home.schedule);
       this.periodName.set(home.activePeriod?.name ?? null);
       this.needsSchedule.set(home.scheduleRequired);
+
+      return home.pendingObservation;
     } catch {
       this.needsSchedule.set(false);
+
+      return null;
     }
+  }
+
+  async sendObservation(observation: string): Promise<void> {
+    const pending = this.pendingObservation();
+
+    if (!pending || this.savingObservation()) {
+      return;
+    }
+
+    this.savingObservation.set(true);
+    this.observationError.set(null);
+
+    try {
+      const sent = await this.attendanceService.submitObservation(pending.attendanceSessionId, observation);
+
+      this.teacherNotified.set(sent.teacherNotified);
+      this.observationSent.set(true);
+      this.pendingObservation.set(null);
+      this.result.set(null);
+    } catch (error) {
+      if (ALREADY_SOLVED_CODES.has(apiErrorCode(error) ?? '')) {
+        this.pendingObservation.set(null);
+        return;
+      }
+
+      this.observationError.set(errorMessage(error));
+    } finally {
+      this.savingObservation.set(false);
+    }
+  }
+
+  postponeObservation(): void {
+    this.pendingObservation.set(null);
+    this.observationError.set(null);
+    this.lastScannedToken = '';
+  }
+
+  asksReasonFor(attendanceSessionId: string): boolean {
+    return this.pendingObservation()?.attendanceSessionId === attendanceSessionId;
+  }
+
+  async closeObservationSent(): Promise<void> {
+    this.observationSent.set(false);
+    this.lastScannedToken = '';
+    this.pendingObservation.set(await this.loadHome());
   }
 
   async saveSchedule(submission: ScheduleSubmission): Promise<void> {
@@ -141,7 +218,7 @@ export class StudentHome implements OnInit {
       this.scheduleJustSaved.set(true);
     } catch (error) {
       if (apiErrorCode(error) === 'SCHEDULE_ALREADY_DECLARED') {
-        await this.loadSchedule();
+        await this.loadHome();
         this.needsSchedule.set(false);
         return;
       }
@@ -181,12 +258,15 @@ export class StudentHome implements OnInit {
       .map((activity) => activity.trim())
       .filter((activity) => activity.length > 0);
 
-    if (activities.length === 0) {
-      this.activitiesInvalid.set(true);
+    const observation = this.activityForm.controls.observation.value.trim();
+
+    this.activitiesInvalid.set(activities.length === 0);
+    this.exitObservationInvalid.set(pendingExit.observationRequired && !isObservationValid(observation));
+
+    if (this.activitiesInvalid() || this.exitObservationInvalid()) {
       return;
     }
 
-    this.activitiesInvalid.set(false);
     this.isSubmitting.set(true);
     this.error.set(null);
 
@@ -195,12 +275,18 @@ export class StudentHome implements OnInit {
         qrToken: pendingExit.qrToken,
         attendanceSessionId: pendingExit.attendanceSessionId,
         activities,
+        ...(pendingExit.observationRequired ? { observation } : {}),
       });
 
       this.exitResult.set(completedExit);
       this.exitContext.set(null);
       this.result.set(null);
+      this.pendingObservation.set(null);
     } catch (error) {
+      if (apiErrorCode(error) === 'OBSERVATION_REQUIRED') {
+        this.exitContext.set({ ...pendingExit, observationRequired: true });
+      }
+
       this.error.set(errorMessage(error));
     } finally {
       this.isSubmitting.set(false);
@@ -209,13 +295,12 @@ export class StudentHome implements OnInit {
 
   resetExitFlow(): void {
     this.activitiesInvalid.set(false);
+    this.exitObservationInvalid.set(false);
     this.exitContext.set(null);
     this.result.set(null);
     this.exitResult.set(null);
     this.error.set(null);
-    this.activityForm.reset({
-      activitiesText: '',
-    });
+    this.activityForm.reset();
     this.lastScannedToken = '';
   }
 
@@ -229,6 +314,7 @@ export class StudentHome implements OnInit {
     this.error.set(null);
     this.result.set(null);
     this.exitResult.set(null);
+    this.observationSent.set(false);
 
     try {
       const response = await this.attendanceService.scanQr(token);
@@ -237,11 +323,16 @@ export class StudentHome implements OnInit {
       this.scannerPanel()?.stop();
 
       if (response.action === 'EXIT_REQUIRES_ACTIVITIES') {
-        this.activityForm.reset({
-          activitiesText: '',
-        });
+        this.activityForm.reset();
         this.exitContext.set({
           qrToken: token,
+          attendanceSessionId: response.attendanceSessionId,
+          entryAt: response.entryAt,
+          observationRequired: response.observationRequired,
+        });
+      } else if (response.observationRequired && response.entryAt) {
+        this.observationError.set(null);
+        this.pendingObservation.set({
           attendanceSessionId: response.attendanceSessionId,
           entryAt: response.entryAt,
         });
