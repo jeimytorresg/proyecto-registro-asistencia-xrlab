@@ -23,6 +23,21 @@ const SESSION = {
   kiosk: { id: 'k-1', code: 'XR-KIOSK-01', name: 'Entrada', location: 'Lab', active: true },
 };
 
+interface Deferred<Value> {
+  promise: Promise<Value>;
+  resolve: (value: Value) => void;
+  reject: (reason: Error) => void;
+}
+
+function deferred<Value>(): Deferred<Value> {
+  let settle: Omit<Deferred<Value>, 'promise'> | undefined;
+  const promise = new Promise<Value>((resolve, reject) => {
+    settle = { resolve, reject };
+  });
+
+  return { promise, resolve: (value) => settle?.resolve(value), reject: (reason) => settle?.reject(reason) };
+}
+
 function freshBatch(): QrBatchResponse {
   const firstSeq = Math.floor(Date.now() / 10_000);
 
@@ -49,9 +64,11 @@ function freshBatch(): QrBatchResponse {
 describe('KioskHome', () => {
   const getQrBatch = vi.fn();
   const isAuthenticated = vi.fn();
+  const openSession = vi.fn();
+  const lock = vi.fn();
   let fixture: ComponentFixture<KioskHome>;
 
-  async function openKioskAt(now: Date): Promise<KioskHome> {
+  function mountAt(now: Date): KioskHome {
     vi.useFakeTimers({ now });
     TestBed.configureTestingModule({
       imports: [KioskHome],
@@ -60,13 +77,13 @@ describe('KioskHome', () => {
           provide: KioskService,
           useValue: {
             listActiveKiosks: vi.fn().mockResolvedValue([]),
-            openSession: vi.fn().mockResolvedValue({ session: SESSION, reused: false }),
+            openSession,
             closeSession: vi.fn().mockResolvedValue({ session: SESSION }),
             getQrBatch,
           },
         },
         { provide: AuthService, useValue: { isAuthenticated } },
-        { provide: KioskLockStore, useValue: { isLocked: () => false, lock: vi.fn(), unlock: vi.fn() } },
+        { provide: KioskLockStore, useValue: { isLocked: () => false, lock, unlock: vi.fn() } },
         { provide: KioskUnlock, useValue: { ask: vi.fn().mockResolvedValue(true) } },
         { provide: Router, useValue: { navigateByUrl: vi.fn(), events: of() } },
         { provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap({ codigo: 'XR-KIOSK-01' })) } },
@@ -74,14 +91,23 @@ describe('KioskHome', () => {
     });
     TestBed.overrideComponent(KioskHome, { set: { template: '', imports: [] } });
     fixture = TestBed.createComponent(KioskHome);
-    await fixture.componentInstance.openKiosk('XR-KIOSK-01');
 
     return fixture.componentInstance;
+  }
+
+  async function openKioskAt(now: Date): Promise<KioskHome> {
+    const kiosk = mountAt(now);
+    await kiosk.openKiosk('XR-KIOSK-01');
+
+    return kiosk;
   }
 
   beforeEach(() => {
     getQrBatch.mockReset();
     getQrBatch.mockImplementation(async () => freshBatch());
+    openSession.mockReset();
+    openSession.mockResolvedValue({ session: SESSION, reused: false });
+    lock.mockReset();
     isAuthenticated.mockReset();
     isAuthenticated.mockReturnValue(true);
   });
@@ -140,6 +166,60 @@ describe('KioskHome', () => {
 
     expect(getQrBatch).toHaveBeenCalledTimes(1);
     expect(kiosk.session()).toBeNull();
+  });
+
+  it('si salió de la pantalla mientras se abría, no bloquea el equipo ni pide QR', async () => {
+    const opened = deferred<{ session: typeof SESSION; reused: boolean }>();
+    openSession.mockReturnValue(opened.promise);
+    const opening = mountAt(NOON).openKiosk('XR-KIOSK-01');
+
+    fixture.destroy();
+    opened.resolve({ session: SESSION, reused: false });
+    await opening;
+    await vi.advanceTimersByTimeAsync(HOUR_MS);
+
+    expect(lock).not.toHaveBeenCalled();
+    expect(getQrBatch).not.toHaveBeenCalled();
+  });
+
+  it('si salió mientras llegaba el primer QR, no sigue pidiendo más', async () => {
+    const firstBatch = deferred<QrBatchResponse>();
+    getQrBatch.mockReturnValueOnce(firstBatch.promise);
+    const opening = mountAt(NOON).openKiosk('XR-KIOSK-01');
+    await vi.advanceTimersByTimeAsync(0);
+
+    fixture.destroy();
+    firstBatch.resolve(freshBatch());
+    await opening;
+    await vi.advanceTimersByTimeAsync(HOUR_MS);
+
+    expect(getQrBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('al reabrir no espera el pedido colgado de la sesión anterior', async () => {
+    const kiosk = await openKioskAt(NOON);
+    getQrBatch.mockReturnValueOnce(new Promise(() => undefined));
+    void kiosk.refreshBatch();
+    await kiosk.closeKiosk();
+
+    openSession.mockResolvedValue({ session: { ...SESSION, id: 'ks-2' }, reused: false });
+    await kiosk.openKiosk('XR-KIOSK-01');
+
+    expect(getQrBatch).toHaveBeenLastCalledWith('ks-2');
+    expect(kiosk.currentToken()).not.toBeNull();
+  });
+
+  it('un fallo que llega cuando ya está en pausa no deja el error a la vista toda la noche', async () => {
+    const kiosk = await openKioskAt(LATE_NIGHT);
+    const late = deferred<QrBatchResponse>();
+    getQrBatch.mockReturnValue(late.promise);
+    await vi.advanceTimersByTimeAsync(16 * MINUTE_MS);
+    expect(kiosk.isPaused()).toBe(true);
+
+    late.reject(new ApiRequestError('Sin conexión', null, 0));
+    await vi.advanceTimersByTimeAsync(MINUTE_MS);
+
+    expect(kiosk.error()).toBeNull();
   });
 
   it('en horario del laboratorio pide un lote por minuto como mucho', async () => {

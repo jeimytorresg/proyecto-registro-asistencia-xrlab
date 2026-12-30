@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { TimeoutError } from 'rxjs';
 import {
   ApiRequestError,
   apiErrorCode,
@@ -31,6 +32,10 @@ describe('api-errors', () => {
     expect(error.message).toBe(OFFLINE_MESSAGE);
     expect(error.code).toBeNull();
     expect(error.status).toBe(0);
+  });
+
+  it('una respuesta que nunca llegó se explica como falta de conexión', () => {
+    expect(toApiRequestError(new TimeoutError(), 'fallback').message).toBe(OFFLINE_MESSAGE);
   });
 
   it('toApiRequestError con un error que no es HTTP usa su mensaje', () => {

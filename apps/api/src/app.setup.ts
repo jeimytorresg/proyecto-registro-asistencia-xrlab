@@ -10,6 +10,7 @@ import { serveWeb } from './web/serve-web';
 
 const JSON_BODY_LIMIT = '300kb';
 const CORS_PREFLIGHT_MAX_AGE_SECONDS = 600;
+const IMAGE_SOURCES = ["'self'", 'data:', 'blob:'];
 
 /**
  * Configuración global compartida por `main.ts` y los tests e2e, para que prueben la misma app.
@@ -24,7 +25,7 @@ export function configureApp(app: NestExpressApplication): void {
   }
 
   app.use(requestIdMiddleware);
-  app.use(helmet());
+  app.use(helmet({ contentSecurityPolicy: { directives: { imgSrc: IMAGE_SOURCES } } }));
   app.enableCors({
     origin: config.get('CORS_ORIGINS', { infer: true }),
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

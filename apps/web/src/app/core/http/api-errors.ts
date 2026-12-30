@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { TimeoutError } from 'rxjs';
 
 export const OFFLINE_MESSAGE = 'No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.';
 export const SERVER_ERROR_MESSAGE = 'Tuvimos un problema de nuestro lado. Inténtalo de nuevo en unos minutos.';
@@ -54,6 +55,10 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
     }
 
     return envelopeMessage(error.error) ?? fallback;
+  }
+
+  if (error instanceof TimeoutError) {
+    return OFFLINE_MESSAGE;
   }
 
   if (error instanceof Error && error.message) {

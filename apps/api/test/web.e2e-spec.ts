@@ -71,6 +71,13 @@ describe('la API sirve la web', () => {
     expect(response.headers['cache-control']).toBe('no-cache');
   });
 
+  it('la política de seguridad deja leer el QR desde una foto', async () => {
+    const response = await request(app.getHttpServer()).get('/').expect(200);
+
+    expect(response.headers['content-security-policy']).toContain("img-src 'self' data: blob:;");
+    expect(response.headers['content-security-policy']).toContain("script-src 'self';");
+  });
+
   it('comprime los archivos', async () => {
     const response = await request(app.getHttpServer())
       .get('/main-7GSSZCUG.js')

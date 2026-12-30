@@ -100,7 +100,8 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
 
   private rotationTimer: ReturnType<typeof setInterval> | null = null;
   private lastRenderedToken = '';
-  private isRefreshingBatch = false;
+  private refreshingSessionId: string | null = null;
+  private isDestroyed = false;
   private serverOffsetMs = 0;
   private consecutiveBatchFailures = 0;
   private nextBatchAttemptAtMs = 0;
@@ -122,6 +123,7 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   }
 
   ngOnDestroy(): void {
+    this.isDestroyed = true;
     this.stopRotation();
   }
 
@@ -154,6 +156,10 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
     try {
       const result = await this.kioskService.openSession(kioskCode);
 
+      if (this.isDestroyed) {
+        return;
+      }
+
       this.session.set(result.session);
       this.statusMessage.set('');
       this.kioskLock.lock();
@@ -161,7 +167,7 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
 
       await this.refreshBatch();
 
-      if (this.session()) {
+      if (this.session() && !this.isDestroyed) {
         this.startRotation();
       }
     } catch (error) {
@@ -314,7 +320,9 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   }
 
   private prefetchBatchIfDue(): void {
-    if (!this.session() || this.isRefreshingBatch || Date.now() < this.nextBatchAttemptAtMs) {
+    const sessionId = this.session()?.id;
+
+    if (!sessionId || this.refreshingSessionId === sessionId || Date.now() < this.nextBatchAttemptAtMs) {
       return;
     }
 
@@ -326,11 +334,11 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   private async fetchBatch(): Promise<void> {
     const currentSession = this.session();
 
-    if (!currentSession || this.isRefreshingBatch) {
+    if (!currentSession || this.refreshingSessionId === currentSession.id) {
       return;
     }
 
-    this.isRefreshingBatch = true;
+    this.refreshingSessionId = currentSession.id;
     const requestStartedAtMs = Date.now();
 
     try {
@@ -359,9 +367,14 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
 
       this.consecutiveBatchFailures += 1;
       this.nextBatchAttemptAtMs = Date.now() + retryDelayMs(this.consecutiveBatchFailures);
-      this.error.set(this.getErrorMessage(error));
+
+      if (!this.isPaused()) {
+        this.error.set(this.getErrorMessage(error));
+      }
     } finally {
-      this.isRefreshingBatch = false;
+      if (this.refreshingSessionId === currentSession.id) {
+        this.refreshingSessionId = null;
+      }
     }
 
     await this.renderCurrentToken();
