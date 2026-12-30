@@ -25,6 +25,10 @@ apps/api/dist/
 apps/api/coverage/
 apps/api/*.tsbuildinfo
 
+# Pruebas en el navegador
+e2e/test-results/
+e2e/playwright-report/
+
 # Local / OS
 .env
 .env.*

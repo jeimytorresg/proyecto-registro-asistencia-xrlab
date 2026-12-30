@@ -1,0 +1,22 @@
+{
+  "name": "xrlab-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pruebas de XRLAB en el navegador contra una base de datos desechable.",
+  "type": "module",
+  "scripts": {
+    "prepare:stack": "node support/prepare.mjs",
+    "test": "playwright test",
+    "stop": "docker compose -f compose.yaml down"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/pngjs": "^6.0.5",
+    "jsqr": "^1.4.0",
+    "pg": "^8.23.1",
+    "pngjs": "^7.0.0",
+    "typescript": "^7.1.2"
+  }
+}
