@@ -54,7 +54,7 @@ pagar un mes del plan de 7 USD: con 0,5 CPU, los 8 ingresos tardaron 3,8 segundo
       como sensible y no se puede leer.
 - [ ] Mirar en Neon la región y las horas de cómputo usadas del mes. El plan gratis da 100.
 - [ ] Crear en Neon una rama de respaldo.
-- [ ] Unir la rama `fix/qr-rotacion-kiosko` a `main` con un pull request. Lleva todo lo anterior.
+- [x] Unir la rama `fix/qr-rotacion-kiosko` a `main`. Hecho el 2026-12-29.
 
 ### 2. Base de datos
 
