@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: xrlab-asistencia
+    runtime: node
+    plan: free
+    region: virginia
+    branch: main
+    autoDeployTrigger: "off"
+    buildCommand: npm --prefix apps/api ci --include=dev && npm --prefix apps/web ci --include=dev && npm --prefix apps/api run build && npm --prefix apps/web run build
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: WEB_DIST_DIR
+        value: apps/web/dist/web/browser
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: APP_BASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: QR_SIGNING_KEY
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true

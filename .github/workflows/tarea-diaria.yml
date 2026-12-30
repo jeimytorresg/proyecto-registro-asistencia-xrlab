@@ -1,0 +1,27 @@
+name: Tarea diaria
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tarea-diaria
+  cancel-in-progress: false
+
+jobs:
+  avisos-y-correos:
+    if: vars.XRLAB_BASE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/run-daily-job.mjs
+        env:
+          XRLAB_BASE_URL: ${{ vars.XRLAB_BASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
