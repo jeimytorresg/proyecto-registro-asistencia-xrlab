@@ -77,6 +77,15 @@ describe('validateEnv', () => {
     expect(env.RESEND_API_KEY).toBeUndefined();
   });
 
+  it('no sirve la web ni cambia los saltos de proxy si no se indica', () => {
+    const env = validateEnv(BASE_ENV);
+
+    expect(env.WEB_DIST_DIR).toBeUndefined();
+    expect(env.TRUST_PROXY_HOPS).toBe(1);
+    expect(validateEnv({ ...BASE_ENV, TRUST_PROXY_HOPS: '3' }).TRUST_PROXY_HOPS).toBe(3);
+    expect(() => validateEnv({ ...BASE_ENV, TRUST_PROXY_HOPS: '-1' })).toThrow(/TRUST_PROXY_HOPS/);
+  });
+
   it('el enlace obligatorio para personal está apagado si no se indica', () => {
     expect(validateEnv(BASE_ENV).STAFF_FIRST_ACCESS_BY_EMAIL).toBe(false);
     expect(validateEnv({ ...BASE_ENV, STAFF_FIRST_ACCESS_BY_EMAIL: 'true' }).STAFF_FIRST_ACCESS_BY_EMAIL).toBe(true);

@@ -6,9 +6,12 @@ import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { ResponseEnvelopeInterceptor } from './common/response-envelope.interceptor';
 
 function buildApp(nodeEnv: string) {
-  const config = {
-    get: jest.fn((key: string) => (key === 'NODE_ENV' ? nodeEnv : ['https://app.xrlab.test'])),
+  const values: Record<string, unknown> = {
+    NODE_ENV: nodeEnv,
+    TRUST_PROXY_HOPS: 2,
+    CORS_ORIGINS: ['https://app.xrlab.test'],
   };
+  const config = { get: jest.fn((key: string) => values[key]) };
   const app = {
     get: jest.fn((token: unknown) => (token === ConfigService ? config : new Reflector())),
     set: jest.fn(),
@@ -24,12 +27,12 @@ function buildApp(nodeEnv: string) {
 }
 
 describe('configureApp', () => {
-  it('en producción confía en el primer proxy para usar la IP real del cliente', () => {
+  it('en producción confía en los saltos de proxy configurados para usar la IP real del cliente', () => {
     const app = buildApp('production');
 
     configureApp(app as unknown as NestExpressApplication);
 
-    expect(app.set).toHaveBeenCalledWith('trust proxy', 1);
+    expect(app.set).toHaveBeenCalledWith('trust proxy', 2);
   });
 
   it.each(['development', 'test'])('en %s no toca "trust proxy"', (nodeEnv) => {

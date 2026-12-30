@@ -6,6 +6,7 @@ import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { REQUEST_ID_HEADER, requestIdMiddleware } from './common/request-id.middleware';
 import { ResponseEnvelopeInterceptor } from './common/response-envelope.interceptor';
 import type { Env } from './config/env.schema';
+import { serveWeb } from './web/serve-web';
 
 const JSON_BODY_LIMIT = '300kb';
 const CORS_PREFLIGHT_MAX_AGE_SECONDS = 600;
@@ -19,7 +20,7 @@ export function configureApp(app: NestExpressApplication): void {
 
   // Detrás del proxy de Render, para que el rate limit use la IP real del cliente.
   if (config.get('NODE_ENV', { infer: true }) === 'production') {
-    app.set('trust proxy', 1);
+    app.set('trust proxy', config.get('TRUST_PROXY_HOPS', { infer: true }));
   }
 
   app.use(requestIdMiddleware);
@@ -32,6 +33,12 @@ export function configureApp(app: NestExpressApplication): void {
     credentials: true,
     maxAge: CORS_PREFLIGHT_MAX_AGE_SECONDS,
   });
+  const webDistDir = config.get('WEB_DIST_DIR', { infer: true });
+
+  if (webDistDir) {
+    serveWeb(app, webDistDir);
+  }
+
   app.useBodyParser('json', { limit: JSON_BODY_LIMIT });
 
   app.setGlobalPrefix('api');

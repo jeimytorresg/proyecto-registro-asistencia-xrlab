@@ -30,7 +30,8 @@ import { RefreshCookie } from './refresh-cookie';
 
 export type SessionResponse = Omit<SessionTokens, 'refreshToken'>;
 
-const REFRESH_THROTTLE = { default: { limit: 120, ttl: 60_000 } };
+const REFRESH_THROTTLE = { default: { limit: 600, ttl: 60_000 } };
+const VERIFY_PASSWORD_THROTTLE = { default: { limit: 30, ttl: 60_000 } };
 
 function isInvalidRefresh(error: unknown): boolean {
   return error instanceof ApiError && error.code === INVALID_REFRESH().code;
@@ -40,7 +41,7 @@ function isInvalidRefresh(error: unknown): boolean {
  * Por IP y por instancia (en serverless cada instancia cuenta aparte). Un aula detrás de una misma IP no debe
  * bloquearse al inicio de la clase; el freno contra fuerza bruta a una cuenta es LoginAttemptsService (en Postgres).
  */
-const LOGIN_THROTTLE = { default: { limit: 30, ttl: 60_000 } };
+const LOGIN_THROTTLE = { default: { limit: 120, ttl: 60_000 } };
 
 /** Endpoints de enlaces por correo: poco uso legítimo, límite más estricto. */
 const LINK_THROTTLE = { default: { limit: 10, ttl: 60_000 } };
@@ -120,7 +121,7 @@ export class AuthController {
   @Post('verify-password')
   @HttpCode(200)
   @Auth()
-  @Throttle(LOGIN_THROTTLE)
+  @Throttle(VERIFY_PASSWORD_THROTTLE)
   @ResponseMessage('Contraseña verificada.')
   async verifyPassword(
     @Body(new ZodBodyPipe(verifyPasswordSchema)) body: VerifyPasswordDto,

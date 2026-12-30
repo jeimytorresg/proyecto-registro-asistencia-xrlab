@@ -124,6 +124,17 @@ describe('UsersRepository', () => {
       expect(params).toEqual(['u-1', 'argon2-hash']);
     });
 
+    it('replacePasswordHash no pisa una contraseña que cambió mientras tanto', async () => {
+      const { repository, db } = buildRepository();
+      db.query.mockResolvedValue({ rows: [] });
+
+      await repository.replacePasswordHash('u-1', 'hash-anterior', 'hash-nuevo');
+
+      const [sql, params] = db.query.mock.calls[0] as [string, unknown[]];
+      expect(sql).toContain('and password_hash = $2');
+      expect(params).toEqual(['u-1', 'hash-anterior', 'hash-nuevo']);
+    });
+
     it('touchLastLogin actualiza el último ingreso', async () => {
       const { repository, db } = buildRepository();
       db.query.mockResolvedValue({ rows: [] });

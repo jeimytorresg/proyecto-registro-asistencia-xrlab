@@ -120,7 +120,13 @@ export class AuthService {
   /** argon2id si la cuenta ya lo tiene; si no, el hash importado de Firebase, que se reemplaza al acertar. */
   private async verifyPassword(user: UserWithCredentials, password: string): Promise<boolean> {
     if (user.passwordHash) {
-      return this.passwords.verify(user.passwordHash, password);
+      const valid = await this.passwords.verify(user.passwordHash, password);
+
+      if (valid && this.passwords.needsRehash(user.passwordHash)) {
+        await this.renewPasswordHash(user.id, user.passwordHash, password);
+      }
+
+      return valid;
     }
 
     const firebase = this.firebaseHashConfig();
@@ -140,6 +146,14 @@ export class AuthService {
     await this.users.upgradeLegacyPassword(user.id, await this.passwords.hash(password));
 
     return true;
+  }
+
+  private async renewPasswordHash(userId: string, previousHash: string, password: string): Promise<void> {
+    try {
+      await this.users.replacePasswordHash(userId, previousHash, await this.passwords.hash(password));
+    } catch (error) {
+      this.logger.warn(`No se pudo renovar el hash de la contraseña: ${error instanceof Error ? error.message : 'error desconocido'}`);
+    }
   }
 
   private firebaseHashConfig(): FirebaseHashConfig | null {

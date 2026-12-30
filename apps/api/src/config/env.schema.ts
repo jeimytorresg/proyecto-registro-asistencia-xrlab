@@ -12,6 +12,8 @@ const envSchema = z
       .refine((value) => /^postgres(ql)?:\/\//.test(value), 'DATABASE_URL debe ser una URL de Postgres'),
     PG_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
     CORS_ORIGINS: z.string().optional(),
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
+    WEB_DIST_DIR: z.string().min(1).optional(),
     THROTTLE_TTL_MS: z.coerce.number().int().min(1).default(60_000),
     THROTTLE_LIMIT: z.coerce.number().int().min(1).default(100),
     JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET debe tener al menos 32 caracteres'),

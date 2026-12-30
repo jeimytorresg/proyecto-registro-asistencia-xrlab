@@ -1,5 +1,6 @@
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
+import * as argon2 from 'argon2';
 import { ApiError } from '../common/api-error';
 import type { Env } from '../config/env.schema';
 import type { AuthTokensRepository } from './auth-tokens.repository';
@@ -49,7 +50,9 @@ function buildUser(overrides: Partial<UserWithCredentials> = {}): UserWithCreden
 }
 
 describe('AuthService', () => {
-  let users: jest.Mocked<Pick<UsersRepository, 'findByEmail' | 'findById' | 'upgradeLegacyPassword' | 'touchLastLogin'>>;
+  let users: jest.Mocked<
+    Pick<UsersRepository, 'findByEmail' | 'findById' | 'upgradeLegacyPassword' | 'replacePasswordHash' | 'touchLastLogin'>
+  >;
   let tokensRepo: jest.Mocked<
     Pick<
       AuthTokensRepository,
@@ -75,6 +78,7 @@ describe('AuthService', () => {
       findByEmail: jest.fn(),
       findById: jest.fn(),
       upgradeLegacyPassword: jest.fn().mockResolvedValue(undefined),
+      replacePasswordHash: jest.fn().mockResolvedValue(undefined),
       touchLastLogin: jest.fn().mockResolvedValue(undefined),
     };
     tokensRepo = {
@@ -120,6 +124,44 @@ describe('AuthService', () => {
       expect(session.expiresIn).toBe(900);
       expect(session.user).not.toHaveProperty('passwordHash');
       expect(users.touchLastLogin).toHaveBeenCalledWith('user-1');
+    });
+
+    describe('con una contraseña guardada con parámetros anteriores', () => {
+      let olderHash: string;
+
+      beforeAll(async () => {
+        olderHash = await argon2.hash('contraseña-correcta-1', { type: argon2.argon2id, timeCost: 3 });
+      });
+
+      it('al acertar la renueva, solo si nadie la cambió mientras tanto', async () => {
+        users.findByEmail.mockResolvedValue(buildUser({ passwordHash: olderHash }));
+
+        await service.login('ana@xrlab.test', 'contraseña-correcta-1');
+
+        expect(users.replacePasswordHash).toHaveBeenCalledWith('user-1', olderHash, expect.stringContaining('m=19456,t=2,p=1'));
+      });
+
+      it('si falla el ingreso no la toca', async () => {
+        users.findByEmail.mockResolvedValue(buildUser({ passwordHash: olderHash }));
+
+        await expect(service.login('ana@xrlab.test', 'otra')).rejects.toBeInstanceOf(ApiError);
+        expect(users.replacePasswordHash).not.toHaveBeenCalled();
+      });
+
+      it.each([new Error('base caída'), 'fallo raro'])('si no se puede guardar, igual deja entrar', async (failure) => {
+        users.findByEmail.mockResolvedValue(buildUser({ passwordHash: olderHash }));
+        users.replacePasswordHash.mockRejectedValue(failure);
+
+        await expect(service.login('ana@xrlab.test', 'contraseña-correcta-1')).resolves.toMatchObject({ expiresIn: 900 });
+      });
+    });
+
+    it('una contraseña con los parámetros actuales no se vuelve a guardar', async () => {
+      users.findByEmail.mockResolvedValue(buildUser({ passwordHash: storedHash }));
+
+      await service.login('ana@xrlab.test', 'contraseña-correcta-1');
+
+      expect(users.replacePasswordHash).not.toHaveBeenCalled();
     });
 
     it('guarda solo el hash del refresh token, nunca el valor entregado', async () => {

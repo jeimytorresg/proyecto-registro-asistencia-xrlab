@@ -110,6 +110,13 @@ export class UsersRepository {
     );
   }
 
+  async replacePasswordHash(id: string, previousHash: string, nextHash: string): Promise<void> {
+    await this.db.query(
+      'update users_profiles set password_hash = $3, updated_at = now() where id = $1 and password_hash = $2;',
+      [id, previousHash, nextHash],
+    );
+  }
+
   async touchLastLogin(id: string): Promise<void> {
     await this.db.query(`update users_profiles set last_login_at = now() where id = $1;`, [id]);
   }
