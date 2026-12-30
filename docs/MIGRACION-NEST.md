@@ -4,6 +4,9 @@ Estado (2026-12-01): **el código de la migración está completo** en la rama `
 Fases 0 a 7 hechas. Solo falta probar en el navegador y el paso a producción, que necesita acciones del equipo con
 acceso a Firebase, Neon y Vercel: ver "Para pasar a producción".
 
+> **Desde el 2026-12-29 la guía vigente de producción es [DESPLIEGUE.md](DESPLIEGUE.md).** Los pasos de abajo son los del
+> corte a Vercel del 2026-12-16 y quedan como historial.
+
 ## Para pasar a producción (pasos del equipo, en este orden)
 
 Decisión del 2026-12-15: **no se importan los usuarios de Firebase**. Cada persona crea su contraseña en el login
@@ -32,8 +35,8 @@ pueden correr antes del corte; la 0011 va después del deploy.
      `ABSENCE_NOTICE_FREQUENCY` (`WEEKLY` por defecto: el job diario avisa una vez por semana de la última semana
      completa; `DAILY` solo para pruebas).
    - Quitar `FIREBASE_SERVICE_ACCOUNT_KEY` y cualquier otra variable de Firebase.
-3. **Merge de la rama a `main`** (PR #1, `feat/horarios-y-avances`; `origin` es el repo de jeimytorresg). Vercel
-   despliega solo.
+3. **Merge de la rama a `main`** (PR #1, `feat/horarios-y-avances`; `origin` es el repo de jeimytorresg). El
+   merge no despliega: el repositorio no está conectado a Vercel y se publicó a mano con su CLI.
 4. **Justo después del deploy**, en este orden:
    - En la consola SQL de Neon, habilitar solo la cuenta del admin y entrar **en seguida** a crear su contraseña:
      `update users_profiles set first_access_enabled = true where email = '<correo del admin>' and role = 'ADMIN' and password_hash is null;`
@@ -109,8 +112,7 @@ pueden correr antes del corte; la 0011 va después del deploy.
 ## Pendiente
 
 - **Prueba en el navegador** del flujo completo: ver "Probar en local (navegador)".
-- **Junior A:** specs de `TokenService`, `PasswordService`, `ZodBodyPipe` y `MailService`, README de la API y el
-  Dockerfile (opcional).
+- **Junior A:** specs de `TokenService` y `ZodBodyPipe`, y el Dockerfile (opcional). Lo demás ya está.
 - **Deuda conocida (riesgo bajo, aceptada por ahora):**
   - El refresh rotativo no tiene ventana de gracia: si se pierde la respuesta de un refresh, se cierra la sesión.
   - `forgot-password` tarda más si la cuenta existe; las cuentas importadas de Firebase tardan distinto en el login
