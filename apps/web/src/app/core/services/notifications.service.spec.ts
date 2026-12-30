@@ -5,7 +5,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
-import { isInternalPath, NotificationsService } from './notifications.service';
+import { KIOSK_LOCK_STORAGE, KioskLockStore } from './kiosk-lock.store';
+import { isInternalPath, NOTIFICATIONS_POLL_MS, NotificationsService } from './notifications.service';
 
 const API = environment.apiBaseUrl;
 const COUNT_URL = `${API}/notifications/unread-count`;
@@ -33,6 +34,7 @@ describe('NotificationsService', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
+        { provide: KIOSK_LOCK_STORAGE, useValue: null },
         {
           provide: AuthService,
           useValue: {
@@ -64,6 +66,30 @@ describe('NotificationsService', () => {
 
     http.expectNone(COUNT_URL);
     expect(service.unread()).toBe(0);
+  });
+
+  it.each([
+    ['sin kiosko abierto', false, 1],
+    ['en un equipo que está de kiosko', true, 0],
+  ])('%s, la revisión periódica solo pide si hace falta', async (_name, locked, expected) => {
+    vi.useFakeTimers();
+
+    try {
+      create();
+      http.expectOne(COUNT_URL).flush({ ok: true, data: { unread: 0 } });
+
+      if (locked) {
+        TestBed.inject(KioskLockStore).lock();
+      }
+
+      await vi.advanceTimersByTimeAsync(NOTIFICATIONS_POLL_MS);
+
+      const requests = http.match(COUNT_URL);
+      expect(requests.length).toBe(expected);
+      requests.forEach((request) => request.flush({ ok: true, data: { unread: 0 } }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('si el contador falla conserva el último valor', async () => {

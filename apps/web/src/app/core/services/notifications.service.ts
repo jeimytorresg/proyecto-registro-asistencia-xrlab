@@ -6,6 +6,7 @@ import type { ApiResponse } from '../models/auth.models';
 import type { NotificationPage } from '../models/notification.models';
 import { ApiClientService } from './api-client.service';
 import { AuthService } from './auth.service';
+import { KioskLockStore } from './kiosk-lock.store';
 
 /** Cada cuánto se revisa si hay avisos nuevos, solo con la pestaña visible. */
 export const NOTIFICATIONS_POLL_MS = 120_000;
@@ -26,6 +27,7 @@ export interface NotificationListParams {
 export class NotificationsService {
   private readonly api = inject(ApiClientService);
   private readonly auth = inject(AuthService);
+  private readonly kioskLock = inject(KioskLockStore);
   /** Usuario cuyo contador se está pidiendo; evita pedirlo dos veces a la vez. */
   private inFlightFor: string | null = null;
 
@@ -40,7 +42,7 @@ export class NotificationsService {
       .subscribe(() => void this.refresh());
 
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !this.kioskLock.isLocked()) {
         void this.refresh();
       }
     }, NOTIFICATIONS_POLL_MS);

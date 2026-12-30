@@ -82,6 +82,10 @@
         <div class="tile">
           @if (currentQrDataUrl(); as qrDataUrl) {
             <img [src]="qrDataUrl" alt="Código QR temporal para registrar la asistencia" />
+          } @else if (isPaused()) {
+            <p class="renewing" role="status">
+              El QR está en pausa fuera del horario del laboratorio. Toca «Mostrar QR» si alguien necesita registrarse.
+            </p>
           } @else {
             <p class="renewing" role="status">{{ statusMessage() || 'Preparando el QR…' }}</p>
           }
@@ -110,7 +114,7 @@
       </button>
       <button type="button" [disabled]="isBusy()" (click)="refreshBatch()">
         <app-icon [icon]="icons.refresh" [size]="18" />
-        Renovar QR
+        {{ isPaused() ? 'Mostrar QR' : 'Renovar QR' }}
       </button>
       @if (showDevTools && currentToken()) {
         <button type="button" (click)="copyCurrentToken()">

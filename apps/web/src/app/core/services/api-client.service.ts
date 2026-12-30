@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { apiErrorMessageFromBlob, toApiRequestError } from '../http/api-errors';
 import { apiUrl } from '../http/api-url';
 import type { ApiResponse } from '../models/auth.models';
@@ -25,9 +25,14 @@ export class ApiClientService {
   async post<TResponse, TBody extends object>(
     path: string,
     body: TBody,
+    options: { timeoutMs?: number } = {},
   ): Promise<ApiResponse<TResponse>> {
     try {
-      return await firstValueFrom(this.http.post<ApiResponse<TResponse>>(apiUrl(path), body));
+      const request = this.http.post<ApiResponse<TResponse>>(apiUrl(path), body);
+
+      return await firstValueFrom(
+        options.timeoutMs ? request.pipe(timeout(options.timeoutMs)) : request,
+      );
     } catch (error) {
       throw toApiRequestError(error, DEFAULT_ERROR);
     }

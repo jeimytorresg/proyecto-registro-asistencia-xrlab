@@ -8,6 +8,8 @@ import type {
 } from '../models/kiosk.models';
 import { ApiClientService } from './api-client.service';
 
+export const QR_REQUEST_TIMEOUT_MS = 90_000;
+
 @Injectable({
   providedIn: 'root',
 })
@@ -43,10 +45,14 @@ export class KioskService {
     const response = await this.api.post<
       QrBatchResponse,
       { kioskSessionId: string; batchSeconds: number }
-    >('/kiosk/qr/batch', {
-      kioskSessionId,
-      batchSeconds: 60,
-    });
+    >(
+      '/kiosk/qr/batch',
+      {
+        kioskSessionId,
+        batchSeconds: 60,
+      },
+      { timeoutMs: QR_REQUEST_TIMEOUT_MS },
+    );
 
     return this.unwrap(response);
   }

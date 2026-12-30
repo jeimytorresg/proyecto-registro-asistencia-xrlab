@@ -13,6 +13,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Copy, Maximize, Minimize, Power, RefreshCw } from 'lucide-angular';
 import * as QRCode from 'qrcode';
 import { environment } from '../../../../environments/environment';
+import { apiErrorCode } from '../../../core/http/api-errors';
 import type { CatalogKiosk } from '../../../core/models/admin-pc4.models';
 import type {
   KioskSessionInfo,
@@ -26,6 +27,7 @@ import { KioskService } from '../../../core/services/kiosk.service';
 import { Alert, Icon, Rings } from '../../../shared/ui';
 import { KioskUnlock } from '../../components/kiosk-unlock-dialog/kiosk-unlock-dialog';
 import type { LeaveConfirmable } from '../../guards/kiosk-leave.guard';
+import { AFTER_HOURS_SHOW_MS, isLabOpen } from '../../kiosk-hours';
 import {
   estimateServerOffsetMs,
   needsNextBatch,
@@ -36,6 +38,11 @@ import {
 
 const DEFAULT_ROTATE_SECONDS = 10;
 const MS_PER_SECOND = 1000;
+const ENDED_SESSION_CODES: ReadonlySet<string> = new Set([
+  'KIOSK_SESSION_NOT_FOUND',
+  'KIOSK_SESSION_INACTIVE',
+  'KIOSK_INACTIVE',
+]);
 
 @Component({
   selector: 'app-kiosk-home',
@@ -89,6 +96,7 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   readonly error = signal<string | null>(null);
   readonly isBusy = signal(false);
   readonly isLocked = signal(this.kioskLock.isLocked());
+  readonly isPaused = signal(false);
 
   private rotationTimer: ReturnType<typeof setInterval> | null = null;
   private lastRenderedToken = '';
@@ -96,6 +104,7 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   private serverOffsetMs = 0;
   private consecutiveBatchFailures = 0;
   private nextBatchAttemptAtMs = 0;
+  private showUntilMs = 0;
 
   constructor() {
     void this.loadKiosks();
@@ -151,7 +160,10 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
       this.isLocked.set(true);
 
       await this.refreshBatch();
-      this.startRotation();
+
+      if (this.session()) {
+        this.startRotation();
+      }
     } catch (error) {
       this.error.set(this.getErrorMessage(error));
     } finally {
@@ -177,17 +189,7 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
     try {
       await this.kioskService.closeSession(currentSession.id);
       this.releaseLock();
-
-      this.stopRotation();
-      this.session.set(null);
-      this.batch.set(null);
-      this.currentToken.set(null);
-      this.currentQrDataUrl.set(null);
-      this.lastRenderedToken = '';
-      this.consecutiveBatchFailures = 0;
-      this.nextBatchAttemptAtMs = 0;
-      this.tokenWindow.set(null);
-      this.secondsLeft.set(null);
+      this.clearSession();
       this.statusMessage.set('Cerraste la sesión del kiosko.');
     } catch (error) {
       this.error.set(this.getErrorMessage(error));
@@ -220,6 +222,8 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   }
 
   async refreshBatch(): Promise<void> {
+    this.showUntilMs = Date.now() + AFTER_HOURS_SHOW_MS;
+    this.isPaused.set(false);
     this.nextBatchAttemptAtMs = 0;
     await this.fetchBatch();
   }
@@ -245,6 +249,12 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
 
     // Se revisa varias veces por segundo para que el QR cambie justo cuando el anillo termina.
     this.rotationTimer = setInterval(() => {
+      if (this.shouldPause()) {
+        this.pause();
+        return;
+      }
+
+      this.isPaused.set(false);
       this.prefetchBatchIfDue();
       void this.renderCurrentToken();
     }, 250);
@@ -255,6 +265,44 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
       clearInterval(this.rotationTimer);
       this.rotationTimer = null;
     }
+  }
+
+  private shouldPause(): boolean {
+    return Date.now() >= this.showUntilMs && !isLabOpen(this.serverNowMs());
+  }
+
+  private pause(): void {
+    if (this.isPaused()) {
+      return;
+    }
+
+    this.isPaused.set(true);
+    this.batch.set(null);
+    this.error.set(null);
+    this.clearQr();
+    this.statusMessage.set('');
+  }
+
+  private clearQr(): void {
+    this.currentToken.set(null);
+    this.currentQrDataUrl.set(null);
+    this.lastRenderedToken = '';
+    this.tokenWindow.set(null);
+    this.secondsLeft.set(null);
+  }
+
+  private clearSession(): void {
+    this.stopRotation();
+    this.session.set(null);
+    this.batch.set(null);
+    this.isPaused.set(false);
+    this.consecutiveBatchFailures = 0;
+    this.nextBatchAttemptAtMs = 0;
+    this.clearQr();
+  }
+
+  private cannotContinue(error: unknown): boolean {
+    return !this.auth.isAuthenticated() || ENDED_SESSION_CODES.has(apiErrorCode(error) ?? '');
   }
 
   private serverNowMs(): number {
@@ -298,6 +346,17 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
       this.nextBatchAttemptAtMs = Date.now() + batch.rotateEverySeconds * MS_PER_SECOND;
       this.error.set(null);
     } catch (error) {
+      if (this.session()?.id !== currentSession.id) {
+        return;
+      }
+
+      if (this.cannotContinue(error)) {
+        this.clearSession();
+        this.statusMessage.set('');
+        this.error.set(this.getErrorMessage(error));
+        return;
+      }
+
       this.consecutiveBatchFailures += 1;
       this.nextBatchAttemptAtMs = Date.now() + retryDelayMs(this.consecutiveBatchFailures);
       this.error.set(this.getErrorMessage(error));
@@ -309,7 +368,7 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   }
 
   private async renderCurrentToken(): Promise<void> {
-    if (!this.session()) {
+    if (!this.session() || this.isPaused()) {
       return;
     }
 
@@ -323,11 +382,7 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
     );
 
     if (!token) {
-      this.currentToken.set(null);
-      this.currentQrDataUrl.set(null);
-      this.lastRenderedToken = '';
-      this.tokenWindow.set(null);
-      this.secondsLeft.set(null);
+      this.clearQr();
       this.statusMessage.set('Renovando el QR…');
       return;
     }
