@@ -45,7 +45,11 @@ export function pickTokenForWindow(
   return usable.find((token) => token.seq === currentSeq) ?? usable[usable.length - 1] ?? null;
 }
 
-export function needsNextBatch(tokens: readonly QrBatchToken[], serverNowMs: number, rotateMs: number): boolean {
+export function needsNextBatch(
+  tokens: readonly QrBatchToken[],
+  serverNowMs: number,
+  rotateMs: number,
+): boolean {
   const lastToken = tokens[tokens.length - 1];
 
   if (!lastToken) {

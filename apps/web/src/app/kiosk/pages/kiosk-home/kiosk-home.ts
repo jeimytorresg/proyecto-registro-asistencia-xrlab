@@ -47,7 +47,13 @@ const MS_PER_SECOND = 1000;
 export class KioskHome implements OnDestroy, LeaveConfirmable {
   readonly auth = inject(AuthService);
   readonly showDevTools = !environment.production;
-  readonly icons = { maximize: Maximize, minimize: Minimize, refresh: RefreshCw, copy: Copy, power: Power };
+  readonly icons = {
+    maximize: Maximize,
+    minimize: Minimize,
+    refresh: RefreshCw,
+    copy: Copy,
+    power: Power,
+  };
 
   private readonly kioskService = inject(KioskService);
   private readonly kioskLock = inject(KioskLockStore);
@@ -75,7 +81,9 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
   readonly currentQrDataUrl = signal<string | null>(null);
   readonly statusMessage = signal('');
   /** Ventana del QR actual: alimenta la animación del marco de cuenta regresiva. */
-  readonly tokenWindow = signal<{ jti: string; durationMs: number; elapsedMs: number } | null>(null);
+  readonly tokenWindow = signal<{ jti: string; durationMs: number; elapsedMs: number } | null>(
+    null,
+  );
   readonly secondsLeft = signal<number | null>(null);
   readonly isFullscreen = signal(false);
   readonly error = signal<string | null>(null);
@@ -307,7 +315,12 @@ export class KioskHome implements OnDestroy, LeaveConfirmable {
 
     const serverNowMs = this.serverNowMs();
     const rotateMs = this.rotateMs();
-    const token = pickTokenForWindow(this.batch()?.tokens ?? [], serverNowMs, rotateMs, this.currentToken());
+    const token = pickTokenForWindow(
+      this.batch()?.tokens ?? [],
+      serverNowMs,
+      rotateMs,
+      this.currentToken(),
+    );
 
     if (!token) {
       this.currentToken.set(null);
